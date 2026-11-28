@@ -157,6 +157,8 @@ export class CasinoUI {
       new THREE.MeshBasicMaterial({ visible: false })
     );
     dailyHit.position.set(-0.052, -0.044, 0.01);
+    dailyHit.position.set(-0.0543, -0.0287, 0.01);
+    dailyHit.scale.set(0.98, 0.49, 1);
     this.wristGroup.add(dailyHit);
     this.engine.registerInteractable(dailyHit, { type: 'wrist_daily' });
 
@@ -164,9 +166,22 @@ export class CasinoUI {
       new THREE.PlaneGeometry(0.105, 0.036),
       new THREE.MeshBasicMaterial({ visible: false })
     );
-    langHit.position.set(0.052, -0.044, 0.01);
+    langHit.position.set(0.0543, -0.0287, 0.01);
+    langHit.scale.set(0.98, 0.49, 1);
     this.wristGroup.add(langHit);
     this.engine.registerInteractable(langHit, { type: 'wrist_lang' });
+
+    // Audio controls on the wrist: MUSIC channel, SFX volume, MUTE.
+    const mkHit = (x, w, type) => {
+      const hit = new THREE.Mesh(new THREE.PlaneGeometry(0.06, 0.022), new THREE.MeshBasicMaterial({ visible: false }));
+      hit.position.set(x, -0.0508, 0.01);
+      hit.scale.set(w / 0.06, 1, 1);
+      this.wristGroup.add(hit);
+      this.engine.registerInteractable(hit, { type });
+    };
+    mkHit(-0.0721, 0.0623, 'wrist_music');
+    mkHit(-0.0036, 0.0623, 'wrist_sfx');
+    mkHit(0.0686, 0.0695, 'wrist_mute');
 
     this.engine.leftController.add(this.wristGroup);
     this.renderVRWristBoard();
@@ -213,22 +228,36 @@ export class CasinoUI {
     ctx.lineWidth = 2;
     ctx.strokeRect(24, 162, 464, 24);
 
-    // Bottom Interactive Buttons: Daily Bonus & EN/NO
+    // Bottom controls: DAILY / LANG on top, MUSIC / SFX / MUTE below.
+    const drawBtn = (x, y, w, h, label, bg, border, textCol) => {
+      ctx.fillStyle = bg;
+      ctx.fillRect(x, y, w, h);
+      ctx.strokeStyle = border;
+      ctx.lineWidth = 2;
+      ctx.strokeRect(x, y, w, h);
+      ctx.font = '800 17px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = textCol;
+      ctx.fillText(label, x + w / 2, y + h / 2 + 6);
+    };
+
     ctx.fillStyle = snap.isDailyReady ? '#15803d' : '#1e293b';
-    ctx.fillRect(24, 218, 220, 74);
+    ctx.fillRect(24, 202, 220, 44);
     ctx.strokeStyle = '#fde047';
-    ctx.strokeRect(24, 218, 220, 74);
-    ctx.font = '800 21px system-ui, sans-serif';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(24, 202, 220, 44);
+    ctx.font = '800 18px system-ui, sans-serif';
     ctx.textAlign = 'center';
     ctx.fillStyle = '#ffffff';
-    ctx.fillText(snap.isDailyReady ? `${t(lang, 'dailyBonus')}!` : t(lang, 'dailyBonus'), 134, 262);
+    ctx.fillText(snap.isDailyReady ? t(lang, 'dailyBonus') + '!' : t(lang, 'dailyBonus'), 134, 229);
 
-    ctx.fillStyle = '#312e81';
-    ctx.fillRect(268, 218, 220, 74);
-    ctx.strokeStyle = '#38bdf8';
-    ctx.strokeRect(268, 218, 220, 74);
-    ctx.fillStyle = '#fde047';
-    ctx.fillText(`LANG: ${lang.toUpperCase()}`, 378, 262);
+    drawBtn(268, 202, 220, 44, 'LANG: ' + lang.toUpperCase(), '#312e81', '#38bdf8', '#fde047');
+
+    const chLabel = this.audio.musicChannel === 'jazz' ? 'JAZZ'
+      : this.audio.musicChannel === 'lounge' ? 'LOUNGE' : 'OFF';
+    drawBtn(24, 252, 140, 46, '♪ ' + chLabel, this.audio.musicChannel === 'off' ? '#1e293b' : '#0f766e', '#2dd4bf', '#ecfeff');
+    drawBtn(178, 252, 140, 46, 'SFX ' + Math.round(this.audio.sfxVolume * 100) + '%', '#1e293b', '#94a3b8', '#e2e8f0');
+    drawBtn(332, 252, 156, 46, this.audio.muted ? 'MUTED' : 'MUTE', this.audio.muted ? '#7f1d1d' : '#1e293b', '#f87171', '#fecaca');
 
     this.wristTex.needsUpdate = true;
   }
@@ -261,8 +290,7 @@ export class CasinoUI {
     });
     this.el.btnAudio.addEventListener('click', () => {
       this.audio.unlock();
-      this.audio.toggleMute();
-      this.refreshHUD();
+      this.showAudioModal();
     });
     this.el.btnEnterVr.addEventListener('click', async () => {
       this.audio.unlock();
@@ -388,7 +416,11 @@ export class CasinoUI {
     this.el.btnRefer.querySelector('.btn-label').textContent = t(lang, 'referFriends');
     this.el.btnDemo.textContent = t(lang, 'demoTools');
     this.el.btnLang.textContent = lang === 'en' ? 'EN / NO' : 'NO / EN';
-    this.el.btnAudio.textContent = this.audio.muted ? t(lang, 'soundOff') : t(lang, 'soundOn');
+    const channelName = this.audio.musicChannel === 'jazz' ? 'JAZZ'
+      : this.audio.musicChannel === 'lounge' ? 'LOUNGE' : 'OFF';
+    this.el.btnAudio.textContent = this.audio.muted
+      ? t(lang, 'soundOff')
+      : `${t(lang, 'soundOn')} · ${channelName} ${Math.round(this.audio.musicVolume * 100)}%`;
     this.el.btnEnterVr.textContent = t(lang, 'enterVr');
 
     this.el.controlsHint.textContent = this.engine.isTouchDevice
@@ -560,6 +592,7 @@ export class CasinoUI {
     else if (this.activeModal === 'feature') this.openFeaturePassModal();
     else if (this.activeModal === 'demo') this.openDemoModal();
     else if (this.activeModal === 'floormap') this.openFloorMapModal();
+    else if (this.activeModal === 'audio') this.showAudioModal();
   }
 
   // ==========================================================================
@@ -649,6 +682,65 @@ export class CasinoUI {
         await this.slotManager.setActiveCabinet(cab);
       };
     });
+  }
+
+  // ==========================================================================
+  // 0b. AUDIO & MUSIC MODAL (2D HUD)
+  // ==========================================================================
+  showAudioModal() {
+    this.activeModal = 'audio';
+    const lang = this.economy.state.lang;
+    const st = this.audio.getSettings();
+
+    const channelBtn = (id, label, active) =>
+      `<button id="${id}" class="secondary-btn ${active ? 'active-toggle' : ''}" style="min-width:150px">${label}</button>`;
+
+    this.el.modalContent.innerHTML = `
+      <button class="modal-close" id="modal-close-x" aria-label="Close">✕</button>
+      <h2 class="modal-title">${t(lang, 'audioTitle')}</h2>
+      <p class="modal-subtitle">${t(lang, 'audioSubtitle')}</p>
+      <div class="code-caption">${t(lang, 'musicLabel')}</div>
+      <div class="audio-channel-row">
+        ${channelBtn('audio-ch-jazz', t(lang, 'musicJazz'), st.musicChannel === 'jazz')}
+        ${channelBtn('audio-ch-lounge', t(lang, 'musicLounge'), st.musicChannel === 'lounge')}
+        ${channelBtn('audio-ch-off', t(lang, 'musicOff'), st.musicChannel === 'off')}
+      </div>
+      <div class="audio-slider-row">
+        <label for="audio-music-vol">${t(lang, 'musicVolumeLabel')}</label>
+        <input id="audio-music-vol" type="range" min="0" max="100" value="${Math.round(st.musicVolume * 100)}" />
+        <span id="audio-music-val">${Math.round(st.musicVolume * 100)}%</span>
+      </div>
+      <div class="audio-slider-row">
+        <label for="audio-sfx-vol">${t(lang, 'sfxVolumeLabel')}</label>
+        <input id="audio-sfx-vol" type="range" min="0" max="100" value="${Math.round(st.sfxVolume * 100)}" />
+        <span id="audio-sfx-val">${Math.round(st.sfxVolume * 100)}%</span>
+      </div>
+      <div class="modal-actions">
+        <button id="audio-mute-btn" class="${st.muted ? 'crimson-cta-btn' : 'gold-cta-btn'}">${st.muted ? t(lang, 'unmuteAll') : t(lang, 'muteAll')}</button>
+      </div>
+    `;
+    this.el.modalBackdrop.classList.remove('hidden');
+    document.getElementById('modal-close-x').onclick = () => this.closeModal();
+    document.getElementById('audio-ch-jazz').onclick = () => { this.audio.setMusicChannel('jazz'); this.audio.playButtonClick(); this.showAudioModal(); this.refreshHUD(); };
+    document.getElementById('audio-ch-lounge').onclick = () => { this.audio.setMusicChannel('lounge'); this.audio.playButtonClick(); this.showAudioModal(); this.refreshHUD(); };
+    document.getElementById('audio-ch-off').onclick = () => { this.audio.setMusicChannel('off'); this.audio.playButtonClick(); this.showAudioModal(); this.refreshHUD(); };
+    const mv = document.getElementById('audio-music-vol');
+    mv.oninput = () => {
+      this.audio.setMusicVolume(Number(mv.value) / 100);
+      document.getElementById('audio-music-val').textContent = mv.value + '%';
+      this.refreshHUD();
+    };
+    const sv = document.getElementById('audio-sfx-vol');
+    sv.oninput = () => {
+      this.audio.setSfxVolume(Number(sv.value) / 100);
+      document.getElementById('audio-sfx-val').textContent = sv.value + '%';
+      this.audio.playButtonClick();
+    };
+    document.getElementById('audio-mute-btn').onclick = () => {
+      this.audio.toggleMute();
+      this.showAudioModal();
+      this.refreshHUD();
+    };
   }
 
   // ==========================================================================

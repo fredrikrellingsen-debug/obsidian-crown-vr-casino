@@ -671,6 +671,7 @@ export class SlotEngineManager {
     } else {
       this.audio.playButtonClick('heavy');
     }
+    if (typeof this.audio.playSpinStart === 'function') this.audio.playSpinStart();
 
     if (isStickyRespin) {
       m.stickyRespinsLeft--;
@@ -857,7 +858,8 @@ export class SlotEngineManager {
       if (typeof this.audio.playFuseSizzle === 'function') {
         this.audio.playFuseSizzle(0.34);
       } else {
-        this.audio.playDetonatorExplosion();
+        if (typeof this.audio.playFuseSizzle === 'function') this.audio.playFuseSizzle(0.3);
+      this.audio.playDetonatorExplosion();
         this.engine.triggerScreenShake(0.032);
       }
     }
@@ -866,6 +868,7 @@ export class SlotEngineManager {
     if (out.events.torpedoFired) {
       m.torpedoFxTimer = 1.45;
       m.fxBanner = m.fxBanner || 'TORPEDO SALVO: REELS 2–5 x2!';
+      if (typeof this.audio.playSonarPing === 'function') this.audio.playSonarPing();
       this.audio.playPistonNudge(2);
     }
 
@@ -1129,7 +1132,14 @@ export class SlotEngineManager {
         m.bonusSessionSpins += awardedSpins;
       }
       m.cab.beaconActive = true;
-      this.audio.playWinFanfare('MEGA');
+      if (slot.hasLockdownPods && wasPodsLocked && typeof this.audio.playLockdownSlam === 'function') {
+        this.audio.playLockdownSlam();
+      }
+      if (typeof this.audio.playBonusIntro === 'function') {
+        this.audio.playBonusIntro();
+      } else {
+        this.audio.playWinFanfare('MEGA');
+      }
       this.engine.pulseHaptics('both', 0.95, 180);
     } else if (wasInBonusSession) {
       m.bonusSessionWin += totalWin;
@@ -1148,9 +1158,23 @@ export class SlotEngineManager {
         }
       }
     } else if (m.freeSpinsLeft === 0) {
+      if (m.freeSpinsTotal > 0 && typeof this.audio.playBonusOutro === 'function') {
+        this.audio.playBonusOutro();
+      }
       m.cab.beaconActive = false;
       m.freeSpinsTotal = 0;
       m.chosenRelicId = null;
+    }
+
+    // tiered scatter gongs (1 -> 3+) and archetype flourishes
+    if (out.scatterCount > 0 && out.scatterCount < 3 && typeof this.audio.playScatterGong === 'function') {
+      this.audio.playScatterGong(out.scatterCount);
+    }
+    if (slot.engineType === 'classic_stepper' && out.totalWin > 0 && typeof this.audio.playBell777 === 'function') {
+      this.audio.playBell777();
+    }
+    if (slot.shiftingWays && typeof this.audio.playReelShift === 'function') {
+      this.audio.playReelShift();
     }
 
     if (m.cascadeFxTimer > 0 && m.archetype === ARCHETYPE_IDS.SKYDROP) {
