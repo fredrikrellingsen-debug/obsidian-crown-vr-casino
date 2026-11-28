@@ -307,6 +307,24 @@
           economy.toggleLanguage();
           audio.playButtonClick();
           ui.renderVRWristBoard();
+        } else if (data.type === 'wrist_music') {
+          audio.unlock();
+          audio.cycleMusicChannel();
+          audio.playButtonClick();
+          ui.renderVRWristBoard();
+          ui.refreshHUD();
+        } else if (data.type === 'wrist_sfx') {
+          audio.unlock();
+          const steps = [0, 0.25, 0.5, 0.75, 1];
+          const idx = steps.findIndex((v) => Math.abs(v - audio.sfxVolume) < 0.01);
+          audio.setSfxVolume(steps[(idx + 1) % steps.length]);
+          audio.playButtonClick();
+          ui.renderVRWristBoard();
+        } else if (data.type === 'wrist_mute') {
+          audio.unlock();
+          audio.toggleMute();
+          ui.renderVRWristBoard();
+          ui.refreshHUD();
         }
       };
 
@@ -319,6 +337,7 @@
         hall,
         cabinetBuilder,
         slotManager,
+        audio,
         vramManager,
         ui,
         batchStats,

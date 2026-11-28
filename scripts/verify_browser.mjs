@@ -44,6 +44,7 @@ const browser = spawn(browserPath, [
   '--no-default-browser-check',
   '--disable-extensions',
   '--mute-audio',
+  '--autoplay-policy=no-user-gesture-required',
   '--window-size=1280,800',
   '--use-angle=swiftshader',
   '--enable-unsafe-swiftshader',
@@ -319,6 +320,22 @@ const checks = await evaluate(`(async () => {
   out.unlockedCabinets = cabinetBuilder.cabinets.filter((c) => !c.isLocked).length;
   out.lockHologramsLeft = cabinetBuilder.cabinets.filter((c) => c.lockGroup).length;
 
+  // --- 6c. audio: every SFX method must run without throwing
+  const audio = S.audio || window.__OBSIDIAN_CROWN__.audio;
+  audio.unlock();
+  const proto = Object.getPrototypeOf(audio);
+  const sfxNames = Object.getOwnPropertyNames(proto).filter((n) => n.startsWith('play') && typeof audio[n] === 'function');
+  const audioErrors = [];
+  for (const n of sfxNames) {
+    try { audio[n](); } catch (err) { audioErrors.push(n + ': ' + (err && err.message)); }
+  }
+  out.audioSfxCount = sfxNames.length;
+  out.audioErrors = audioErrors;
+  out.audioContinuousNoise = /loop\s*=\s*true/.test(S.audioSource || '');
+  audio.setMusicChannel('lounge');
+  out.audioChannel = audio.getSettings().musicChannel;
+  audio.setMusicChannel('jazz');
+
   // --- 7. economy invariants
   out.chips = economy.state.chips;
   out.chipsIsInteger = Number.isInteger(economy.state.chips);
@@ -353,7 +370,10 @@ report.ok =
   checks.promoGain === 100000000 &&
   checks.promoAllUnlocked === true &&
   checks.unlockedCabinets === 20 &&
-  checks.lockHologramsLeft === 0;
+  checks.lockHologramsLeft === 0 &&
+  checks.audioErrors.length === 0 &&
+  checks.audioSfxCount >= 30 &&
+  checks.audioChannel === 'lounge';
 
 console.log(JSON.stringify(report, null, 2));
 

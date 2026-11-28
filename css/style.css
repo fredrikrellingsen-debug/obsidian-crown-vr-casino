@@ -1368,3 +1368,29 @@ body.xr-presenting #modal-backdrop {
   color: #94a3b8;
   margin: -2px 0 8px;
 }
+
+.audio-channel-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 8px 0 18px;
+}
+.audio-slider-row {
+  display: grid;
+  grid-template-columns: 170px 1fr 56px;
+  align-items: center;
+  gap: 12px;
+  margin: 10px 0;
+  font-size: 0.78rem;
+  letter-spacing: 0.06em;
+  color: #cbd5e1;
+}
+.audio-slider-row input[type="range"] {
+  width: 100%;
+  accent-color: #fbbf24;
+}
+.audio-slider-row span {
+  text-align: right;
+  color: #fde047;
+  font-weight: 700;
+}

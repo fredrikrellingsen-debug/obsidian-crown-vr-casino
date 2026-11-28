@@ -297,6 +297,46 @@ eq(formatCompact(100000000), '100M', 'formatCompact(100M)');
 eq(formatCompact(1200000000), '1.2B', 'formatCompact(1.2B)');
 eq(formatCompact(1000000000000), '1T', 'formatCompact(1T)');
 
+// ------------------------------------------------------------- audio -------
+const audioSrc = await readFile('js/audio.js', 'utf8');
+eq(/loop\s*=\s*true/.test(audioSrc), false, 'audio.js contains no looping noise source');
+eq(/\b(sawtooth|'square'|"square")\b/.test(audioSrc), false, 'audio.js uses no raw square/sawtooth pipes');
+eq(/\.mp3|\.wav|\.ogg|\.m4a/.test(audioSrc), false, 'audio.js references no external audio file');
+eq(audioSrc.includes('src.loop = false') && audioSrc.includes('src.stop('), true, 'noise bursts are never looped and always stopped');
+eq(audioSrc.includes('createDynamicsCompressor'), true, 'master bus has a compressor');
+eq(audioSrc.includes('createConvolver'), true, 'master bus has a convolution room');
+for (const bus of ['musicGain', 'sfxGain', 'ambienceGain']) {
+  eq(audioSrc.includes(bus), true, 'master bus has ' + bus);
+}
+for (const m of ['playButtonClick', 'playSpinStart', 'playReelStop', 'playScatterGong', 'playNearMissPulse',
+  'playWinTick', 'playWinFanfare', 'playBonusIntro', 'playBonusOutro', 'playLockdownSlam', 'playSawbladeSlice',
+  'playSparkSnap', 'playDetonatorExplosion', 'playSonarPing', 'playLaserZap', 'playPistonNudge',
+  'playRevolverCock', 'playDuelGunshot', 'playClusterShatter', 'playOrbZap', 'playThunder',
+  'playBookPageFlip', 'playGoldenReelExpand', 'playFishingCastAndReel', 'playDrumClack', 'playBell777',
+  'playWheelPinTick', 'playIceBells', 'playVaultLock', 'playStickyLock', 'playCoinClink', 'playSlamStop']) {
+  eq(audioSrc.includes(m + '('), true, 'audio.js implements ' + m);
+}
+
+globalThis.window = globalThis.window || {};
+const { CasinoAudio } = await import('../js/audio.js');
+const audio = new CasinoAudio();
+eq(audio.musicVolume, 0.2, 'music defaults to 20 %');
+eq(audio.musicChannel, 'jazz', 'music defaults to the jazz channel');
+eq(audio.muted, false, 'audio starts unmuted');
+eq(audio.setMusicChannel('lounge'), 'lounge', 'music channel can switch to lounge');
+eq(audio.cycleMusicChannel(), 'off', 'channel cycles lounge -> off');
+eq(audio.cycleMusicChannel(), 'jazz', 'channel cycles off -> jazz');
+eq(audio.setMusicVolume(0.45), 0.45, 'music volume is settable');
+eq(audio.setMusicVolume(9), 1, 'music volume clamps to 1');
+eq(audio.setSfxVolume(-3), 0, 'sfx volume clamps to 0');
+eq(audio.toggleMute(), true, 'mute toggles on');
+eq(audio.toggleMute(), false, 'mute toggles off');
+const savedAudio = JSON.parse(store.get('obsidian_crown_audio_v1'));
+eq(savedAudio.musicChannel, 'jazz', 'audio channel is persisted');
+eq(savedAudio.musicVolume, 1, 'audio volume is persisted');
+const audio2 = new CasinoAudio();
+eq(audio2.musicVolume, 1, 'audio settings survive a reload');
+
 Date.now = realNow;
 
 console.log('deterministic checks: ' + pass + ' passed, ' + failures.length + ' failed, ' + spinChecks + ' spins fuzzed');
