@@ -1,0 +1,351 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>OBSIDIAN CROWN VR CASINO — Luxury WebXR Social Casino</title>
+  <meta name="description" content="Obsidian Crown VR Casino — Luxury Vegas WebXR Social Casino for Meta Quest, PC, and iPad featuring 20 original slot machines and Black Label Extreme mechanics." />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23090d16'/%3E%3Cpath d='M10 46L14 20L26 32L32 14L38 32L50 20L54 46Z' fill='%23fde047' stroke='%23eab308' stroke-width='3'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="./css/style.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "./js/vendor/three.module.min.js"
+      }
+    }
+  </script>
+</head>
+<body>
+  <!-- 3D WebGL / WebXR Viewport -->
+  <div id="canvas-container"></div>
+
+  <!-- 2D HUD Overlay (Automatically hidden when Meta Quest WebXR session is presenting) -->
+  <div id="hud-overlay">
+    <header class="top-hud">
+      <div class="brand-cluster">
+        <div class="crown-emblem" aria-hidden="true">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
+            <path d="M3 18L5 7L9.5 12L12 5L14.5 12L19 7L21 18H3Z" fill="#090d16" stroke="#090d16" stroke-width="1.6" stroke-linejoin="round"/>
+          </svg>
+        </div>
+        <div class="brand-text">
+          <h1>OBSIDIAN CROWN</h1>
+          <span>LUXURY WEBXR SOCIAL CASINO</span>
+        </div>
+      </div>
+
+      <div class="wallet-cluster">
+        <div class="chips-box">
+          <div class="chip-disc" aria-hidden="true"></div>
+          <span id="hud-chips">2,500</span>
+        </div>
+        <div class="level-box">
+          <div class="level-top-row">
+            <span id="hud-level">LVL 1</span>
+            <span id="hud-boost-badge" class="boost-pill hidden">2X XP</span>
+            <span id="hud-vip-badge" class="vip-pill hidden">1.5X VIP</span>
+          </div>
+          <div class="xp-track">
+            <div id="hud-xp-fill"></div>
+          </div>
+        </div>
+      </div>
+
+      <nav class="actions-cluster">
+        <button id="btn-floor-map" class="hud-btn hud-btn-map">
+          <span class="btn-label">All 20 Slots</span>
+        </button>
+        <button id="btn-daily" class="hud-btn">
+          <span class="btn-label">Daily Bonus</span>
+          <span id="daily-ready-dot" class="notif-dot"></span>
+        </button>
+        <button id="btn-vault" class="hud-btn hud-btn-vault">
+          <span class="btn-label">Chip Vault</span>
+        </button>
+        <button id="btn-refer" class="hud-btn">
+          <span class="btn-label">Refer &amp; Earn</span>
+        </button>
+        <button id="btn-enter-vr" class="hud-btn hud-btn-vr">ENTER META QUEST VR</button>
+        <button id="btn-lang" class="hud-btn">EN / NO</button>
+        <button id="btn-audio" class="hud-btn">Audio ON</button>
+        <button id="btn-demo" class="hud-btn hud-btn-subtle">Owner Demo</button>
+      </nav>
+    </header>
+
+    <div id="hover-prompt" class="hidden"></div>
+    <div id="controls-hint">WASD / Arrows to Walk • Drag Mouse to Look • Click Cabinet or Press E to Play</div>
+
+    <!-- Ergonomic Seated Slot Machine Control Bar -->
+    <section id="slot-control-bar" class="hidden" aria-label="Slot Machine Controls">
+      <div class="slot-info-col">
+        <div class="slot-title-nav">
+          <button id="slot-btn-prev" class="slot-nav-btn" aria-label="Previous Machine" title="Previous Machine ([)">◄</button>
+          <div id="slot-bar-title">Codex of the Sun King</div>
+          <button id="slot-btn-next" class="slot-nav-btn" aria-label="Next Machine" title="Next Machine (])">►</button>
+        </div>
+        <div id="slot-bar-subtitle" class="slot-bar-subtitle">Expanding Relic Free Spins</div>
+      </div>
+
+      <div class="slot-meters-col">
+        <div class="bet-stepper">
+          <button id="slot-bet-minus" class="step-btn" aria-label="Decrease Bet">−</button>
+          <div class="meter-readout">
+            <small>BET</small>
+            <strong id="slot-bet-val">50</strong>
+          </div>
+          <button id="slot-bet-plus" class="step-btn" aria-label="Increase Bet">+</button>
+        </div>
+        <div class="meter-readout">
+          <small>WIN</small>
+          <strong id="slot-win-val">0</strong>
+        </div>
+      </div>
+
+      <div class="slot-buttons-col">
+        <button id="slot-btn-overdrive" class="deck-btn deck-btn-overdrive hidden">OVERDRIVE +25%</button>
+        <button id="slot-btn-feature" class="deck-btn deck-btn-feature hidden">FEATURE PASS</button>
+        <button id="slot-btn-turbo" class="deck-btn">TURBO</button>
+        <button id="slot-btn-auto" class="deck-btn">AUTO</button>
+        <button id="slot-btn-max" class="deck-btn">MAX BET</button>
+        <button id="slot-btn-spin" class="spin-giant-btn">SPIN</button>
+        <button id="slot-btn-paytable" class="deck-btn">PAYTABLE</button>
+        <button id="slot-btn-exit" class="deck-btn deck-btn-exit">EXIT TO HALL</button>
+      </div>
+    </section>
+  </div>
+
+  <!-- iPad / Tablet Virtual Joystick -->
+  <div id="touch-controls" class="hidden">
+    <div id="joystick-zone">
+      <div id="joystick-knob"></div>
+    </div>
+  </div>
+
+  <!-- Modal Container -->
+  <div id="modal-backdrop" class="hidden" role="dialog" aria-modal="true">
+    <div id="modal-content"></div>
+  </div>
+
+  <!-- Toast Notifications -->
+  <div id="toast-container"></div>
+
+  <!-- Main Modular ES Application Bootstrapper -->
+  <script type="module">
+    import { t } from './js/config.js';
+    import { EconomyManager } from './js/economy.js';
+    import { CasinoAudio } from './js/audio.js';
+    import { SLOT_CATALOG } from './js/slotCatalog.js';
+    import { SlotVRAMManager } from './js/symbolArt.js';
+    import { CasinoEngine } from './js/engine.js';
+    import { CasinoHall } from './js/casinoHall.js';
+    import { CabinetBuilder } from './js/cabinetBuilder.js';
+    import { batchCasino } from './js/geometryBatch.js';
+    import { SlotEngineManager } from './js/slotEngine.js';
+    import { CasinoUI } from './js/ui.js';
+
+    async function bootObsidianCrown() {
+      const container = document.getElementById('canvas-container');
+      const economy = new EconomyManager();
+      await economy.init();
+
+      const audio = new CasinoAudio();
+      const engine = new CasinoEngine(container);
+      const vramManager = new SlotVRAMManager(engine.maxAnisotropy);
+      const hall = new CasinoHall(engine, SLOT_CATALOG);
+      // Boot faster: the 40 slot-webp loads and the 13 hall PBR maps are
+      // independent, so they run concurrently instead of back to back.
+      await Promise.all([
+        vramManager.initCatalogMarqueesAndPreviews(SLOT_CATALOG),
+        hall.init()
+      ]);
+
+      const cabinetBuilder = new CabinetBuilder(engine, vramManager);
+      await cabinetBuilder.buildAll(SLOT_CATALOG, economy.state.level);
+
+      // Meta Quest draw-call optimisation: merge all static geometry by material.
+      // Materials, textures, lights and every interactive/animated part are
+      // untouched — only the number of draw calls changes.
+      const batchStats = batchCasino(engine, hall, cabinetBuilder);
+
+      const slotManager = new SlotEngineManager({
+        engine,
+        cabinetBuilder,
+        hall,
+        economy,
+        audio,
+        vramManager
+      });
+
+      const ui = new CasinoUI({
+        engine,
+        economy,
+        audio,
+        slotManager,
+        hall,
+        cabinetBuilder
+      });
+
+      slotManager.onStateUpdate = (activeMachine) => {
+        ui.updateSeatedSlotBar(activeMachine);
+      };
+
+      slotManager.onInsufficientChips = () => {
+        ui.showToast(t(economy.state.lang, 'insufficientChipsToast'), 'warn');
+        ui.openVaultModal();
+      };
+
+      engine.onHoverChange = (hoverData) => {
+        ui.updateHoverPrompt(hoverData);
+      };
+
+      engine.onKeySpin = () => {
+        const m = slotManager.activeMachine;
+        const handled = slotManager.requestSpin(null, { viaLever: true });
+        if (!handled && m?.phase === 'SPINNING' && typeof slotManager.slamStop === 'function') {
+          slotManager.slamStop();
+        }
+      };
+
+      window.addEventListener('keydown', (e) => {
+        if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
+        if (!engine.focusedCabinet || ui.activeModal) return;
+        if (e.code === 'BracketLeft') {
+          e.preventDefault();
+          ui.switchAdjacentMachine(-1);
+        } else if (e.code === 'BracketRight') {
+          e.preventDefault();
+          ui.switchAdjacentMachine(1);
+        }
+      });
+
+      engine.onKeyExit = () => {
+        if (ui.activeModal) {
+          ui.closeModal();
+        } else if (engine.focusedCabinet) {
+          engine.exitCabinetFocus();
+          slotManager.setActiveCabinet(null);
+        }
+      };
+
+      engine.onInteract = async (data) => {
+        audio.unlock();
+        const lang = economy.state.lang;
+
+        if (data.type === 'cabinet') {
+          const cab = data.cabinet;
+          if (cab.isLocked) {
+            audio.playButtonClick('switch');
+            ui.showToast(
+              `${cab.slot.name} — ${t(lang, 'interactLocked', { level: cab.slot.unlockLevel })}`,
+              'warn'
+            );
+            return;
+          }
+          engine.focusCabinet(cab);
+          slotManager.setActiveCabinet(cab);
+          audio.playButtonClick('gold');
+        } else if (data.type === 'cabinet_button' || data.type === 'cabinet_lever') {
+          const cab = data.cabinet;
+          if (cab.isLocked) {
+            ui.showToast(
+              `${cab.slot.name} — ${t(lang, 'interactLocked', { level: cab.slot.unlockLevel })}`,
+              'warn'
+            );
+            return;
+          }
+          if (slotManager.activeMachine?.cab !== cab) {
+            engine.focusCabinet(cab);
+            slotManager.setActiveCabinet(cab);
+          }
+          if (data.type === 'cabinet_button') {
+            cabinetBuilder.triggerButtonPress?.(cab, data.action);
+          }
+          switch (data.action) {
+            case 'spin':
+              slotManager.requestSpin(cab);
+              break;
+            case 'lever_spin':
+              slotManager.requestSpin(cab, { viaLever: true });
+              break;
+            case 'bet_minus':
+              slotManager.changeBet(-1, cab);
+              break;
+            case 'bet_plus':
+              slotManager.changeBet(1, cab);
+              break;
+            case 'auto':
+              slotManager.toggleAutoSpin(25, cab);
+              break;
+            case 'max_bet':
+              slotManager.setMaxBet(cab);
+              break;
+            case 'toggle_overdrive':
+              slotManager.toggleOverdrive(cab);
+              break;
+            case 'feature_pass':
+              if (engine.renderer.xr.isPresenting) {
+                slotManager.buyFeaturePass('standard');
+              } else {
+                ui.openFeaturePassModal();
+              }
+              break;
+          }
+        } else if (data.type === 'kiosk_wheel') {
+          ui.openDailyModal();
+        } else if (data.type === 'kiosk_vault') {
+          ui.openVaultModal();
+        } else if (data.type === 'wrist_daily') {
+          const res = await economy.claimDaily();
+          if (res.ok) {
+            hall.spinLobbyWheelBurst();
+            audio.playWinFanfare('BIG');
+            ui.renderVRWristBoard();
+          } else {
+            audio.playButtonClick();
+          }
+        } else if (data.type === 'wrist_lang') {
+          economy.toggleLanguage();
+          audio.playButtonClick();
+          ui.renderVRWristBoard();
+        }
+      };
+
+      ui.refreshHUD();
+
+      // Expose clean debug/camera helper for owner inspection
+      window.__OBSIDIAN_CROWN__ = {
+        engine,
+        economy,
+        hall,
+        cabinetBuilder,
+        slotManager,
+        vramManager,
+        ui,
+        batchStats,
+        focusMachineById(id) {
+          const cab = cabinetBuilder.cabinets.find((c) => c.slot.id === id);
+          if (cab) {
+            engine.focusCabinet(cab);
+            slotManager.setActiveCabinet(cab);
+          }
+        },
+        setView(x, y, z, yaw = 0, pitch = 0) {
+          engine.exitCabinetFocus();
+          slotManager.setActiveCabinet(null);
+          engine.playerRig.position.set(x, y, z);
+          engine.yaw = yaw;
+          engine.pitch = pitch;
+        }
+      };
+
+      engine.start((dt, elapsed) => {
+        hall.update(dt, elapsed);
+        cabinetBuilder.update(dt, elapsed, hall.jackpots);
+        slotManager.update(dt, elapsed);
+      });
+    }
+
+    bootObsidianCrown();
+  </script>
+</body>
+</html>

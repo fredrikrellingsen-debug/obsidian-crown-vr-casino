@@ -1,0 +1,6 @@
+node_modules/
+.antigravity-state/
+*.log
+qa-report*
+.DS_Store
+Thumbs.db
