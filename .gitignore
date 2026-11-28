@@ -4,3 +4,4 @@ node_modules/
 qa-report*
 .DS_Store
 Thumbs.db
+browser_qa*.json

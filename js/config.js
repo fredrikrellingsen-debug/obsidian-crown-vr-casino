@@ -183,7 +183,14 @@ export function formatChips(num, lang = 'en') {
 
 export function formatCompact(num) {
   const n = Number(num) || 0;
-  if (n >= 1_000_000) return (n / 1_000_000).toFixed(n % 1_000_000 === 0 ? 0 : 2) + 'M';
+  // Trim trailing zeros so a billion reads "1.2B", not "1.20B".
+  const trim = (v, digits) => {
+    const s = v.toFixed(digits);
+    return s.indexOf('.') === -1 ? s : s.replace(/\.?0+$/, '');
+  };
+  if (n >= 1_000_000_000_000) return trim(n / 1_000_000_000_000, 2) + 'T';
+  if (n >= 1_000_000_000) return trim(n / 1_000_000_000, 2) + 'B';
+  if (n >= 1_000_000) return trim(n / 1_000_000, n % 1_000_000 === 0 ? 0 : 1) + 'M';
   if (n >= 10_000) return (n / 1_000).toFixed(n % 1_000 === 0 ? 0 : 1) + 'K';
   return Math.round(n).toLocaleString('en-US');
 }
@@ -262,13 +269,16 @@ export const I18N = {
     copyCode: 'Copy Code',
     copyLink: 'Share Link',
     copiedToast: 'Copied to clipboard!',
-    haveFriendCode: 'REDEEM A FRIEND\'S CROWN CODE',
+    haveFriendCode: 'REFERRAL / PROMO CODE',
+    haveFriendCodeHint: 'Redeem a friend\'s CROWN code or an owner promo code',
     enterCodePlaceholder: 'e.g. CROWN-7K9P',
     redeemBtn: 'Redeem Code',
     referralPendingMsg: 'Code {code} linked! Reach Level 2 to unlock +15,000 Chips & 15m 2x XP!',
     referralSuccessToast: 'Two-Way Referral Unlocked! +15,000 Chips & 15m 2x XP Boost!',
     referralInvalidToast: 'Please enter a valid Crown code (cannot use your own).',
     referralAlreadyToast: 'Friend referral reward has already been redeemed on this profile.',
+    promoSuccessToast: 'PROMO CODE ACCEPTED: +{chips} Chips!',
+    promoInvalidToast: 'That code is neither a CROWN referral code nor a valid promo code.',
     referredFriendsHeader: 'REFERRED HIGH ROLLERS ({count})',
     noReferralsYet: 'No friends referred yet — share your code above!',
 
@@ -401,13 +411,16 @@ export const I18N = {
     copyCode: 'Kopier kode',
     copyLink: 'Del lenke',
     copiedToast: 'Kopiert til utklippstavlen!',
-    haveFriendCode: 'LØS INN EN VENNS CROWN-KODE',
+    haveFriendCode: 'VERVE- / RABATTKODE',
+    haveFriendCodeHint: 'Løs inn en venns CROWN-kode eller en eier-rabattkode',
     enterCodePlaceholder: 'f.eks. CROWN-7K9P',
     redeemBtn: 'Løs inn kode',
     referralPendingMsg: 'Kode {code} er koblet! Nå Nivå 2 for å utløse +15 000 Chips og 15m 2x XP!',
     referralSuccessToast: 'Toveis vervebonus utløst! +15 000 Chips og 15 min 2x XP-boost!',
     referralInvalidToast: 'Skriv inn en gyldig Crown-kode (du kan ikke bruke din egen).',
     referralAlreadyToast: 'Vervekode er allerede løst inn på denne profilen.',
+    promoSuccessToast: 'RABATTKODE GODKJENT: +{chips} Chips!',
+    promoInvalidToast: 'Koden er verken en CROWN-vervekode eller en gyldig rabattkode.',
     referredFriendsHeader: 'VERVEDE SPILLERE ({count})',
     noReferralsYet: 'Ingen vervede venner ennå — del koden din over!',
 
