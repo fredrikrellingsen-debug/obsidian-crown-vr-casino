@@ -17,7 +17,7 @@ import {
   simulateSingleSpinMath, safeWin, getSlotMathTuning, getFeaturePassCost,
   SLOT_MATH_TUNING, MAX_BONUS_SPINS_PER_ROUND, MAX_WIN_CAP_MULT
 } from '../js/slotMath.js';
-import { GAME_CONFIG } from '../js/config.js';
+import { GAME_CONFIG, LEVEL_TABLE } from '../js/config.js';
 
 let pass = 0;
 const failures = [];
@@ -245,6 +245,12 @@ const promo1 = await econ.redeemPromoCode(PROMO_INPUT);
 eq(promo1.ok, true, 'promo code accepted (mixed case)');
 eq(promo1.chipsGranted, 100000000, 'promo pays exactly 100 000 000 chips');
 eq(econ.state.chips, 2500 + 100000000, 'promo credited once');
+eq(econ.state.allUnlocked, true, 'promo sets the persistent allUnlocked flag');
+eq(econ.state.level, LEVEL_TABLE.length, 'promo sets the maximum level');
+ok(econ.state.xp >= LEVEL_TABLE[LEVEL_TABLE.length - 1].xpRequired, 'promo sets max-level XP');
+const lockedLeft = SLOT_CATALOG.filter((s) => !econ.isSlotUnlocked(s.unlockLevel));
+eq(lockedLeft.length, 0, 'all 20 machines are unlocked after the promo');
+eq(SLOT_CATALOG.length, 20, 'catalog still holds 20 machines');
 ok(Number.isInteger(econ.state.chips), 'balance stays integer after promo');
 
 const afterFirst = econ.state.chips;
@@ -270,6 +276,9 @@ await econ.flush();
 const reloadedBig = new EconomyManager(new BackendAdapter());
 await reloadedBig.init();
 eq(reloadedBig.state.chips, econ.state.chips, '100M+ balance persists across a reload');
+eq(reloadedBig.state.allUnlocked, true, 'allUnlocked survives a reload');
+eq(reloadedBig.state.level, LEVEL_TABLE.length, 'max level survives a reload');
+eq(SLOT_CATALOG.filter((s) => !reloadedBig.isSlotUnlocked(s.unlockLevel)).length, 0, 'all 20 machines stay unlocked after reload');
 
 // the code must not exist in plain text anywhere under js/
 const { readdir, readFile } = await import('node:fs/promises');

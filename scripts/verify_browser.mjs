@@ -314,6 +314,10 @@ const checks = await evaluate(`(async () => {
   out.promoRepeatable = (economy.state.chips - beforePromo) === 200000000;
   out.promoBalance = economy.state.chips;
   out.promoHasSubtle = Boolean(typeof crypto !== 'undefined' && crypto.subtle && crypto.subtle.digest);
+  out.promoLevel = economy.state.level;
+  out.promoAllUnlocked = economy.state.allUnlocked === true;
+  out.unlockedCabinets = cabinetBuilder.cabinets.filter((c) => !c.isLocked).length;
+  out.lockHologramsLeft = cabinetBuilder.cabinets.filter((c) => c.lockGroup).length;
 
   // --- 7. economy invariants
   out.chips = economy.state.chips;
@@ -346,7 +350,10 @@ report.ok =
   checks.liveScreenMeshes <= 1 &&
   checks.promoOk === true &&
   checks.promoRepeatable === true &&
-  checks.promoGain === 100000000;
+  checks.promoGain === 100000000 &&
+  checks.promoAllUnlocked === true &&
+  checks.unlockedCabinets === 20 &&
+  checks.lockHologramsLeft === 0;
 
 console.log(JSON.stringify(report, null, 2));
 
