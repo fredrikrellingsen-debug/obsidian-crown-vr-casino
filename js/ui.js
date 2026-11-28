@@ -710,6 +710,9 @@ export class CasinoUI {
         <input id="audio-music-vol" type="range" min="0" max="100" value="${Math.round(st.musicVolume * 100)}" />
         <span id="audio-music-val">${Math.round(st.musicVolume * 100)}%</span>
       </div>
+      <div class="audio-channel-row">
+        <button id="audio-sfx-toggle" class="secondary-btn ${st.sfxVolume > 0 ? 'active-toggle' : ''}" style="min-width:150px">${st.sfxVolume > 0 ? 'CASINO SFX ON' : 'CASINO SFX OFF'}</button>
+      </div>
       <div class="audio-slider-row">
         <label for="audio-sfx-vol">${t(lang, 'sfxVolumeLabel')}</label>
         <input id="audio-sfx-vol" type="range" min="0" max="100" value="${Math.round(st.sfxVolume * 100)}" />
@@ -735,6 +738,17 @@ export class CasinoUI {
       this.audio.setSfxVolume(Number(sv.value) / 100);
       document.getElementById('audio-sfx-val').textContent = sv.value + '%';
       this.audio.playButtonClick();
+    };
+    const sfxToggle = document.getElementById('audio-sfx-toggle');
+    sfxToggle.onclick = () => {
+      if (this.audio.sfxVolume > 0) {
+        this._sfxPrev = this.audio.sfxVolume;
+        this.audio.setSfxVolume(0);
+      } else {
+        this.audio.setSfxVolume(this._sfxPrev || 0.8);
+        this.audio.playButtonClick();
+      }
+      this.showAudioModal();
     };
     document.getElementById('audio-mute-btn').onclick = () => {
       this.audio.toggleMute();

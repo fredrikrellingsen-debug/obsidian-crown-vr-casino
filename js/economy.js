@@ -1,5 +1,5 @@
 // ============================================================================
-// OBSIDIAN CROWN VR CASINO — js/economy.js
+// OBSIDIAN CROWN VR CASINO - js/economy.js
 // Starting Balance, XP/Levels, 7-Day Streak, Two-Way Referrals, Chip Vault
 // & Production-Ready BackendAdapter (Supabase + Stripe / Meta Horizon Billing)
 //
@@ -116,7 +116,7 @@ export function normalizeCrownCode(code) {
 }
 
 /**
- * BackendAdapter — the ONLY place the game talks to storage / billing.
+ * BackendAdapter - the ONLY place the game talks to storage / billing.
  *
  * Swap 'local_sandbox' for 'supabase_edge' and every method keeps the same
  * signature, so js/ui.js and js/slotEngine.js never change:

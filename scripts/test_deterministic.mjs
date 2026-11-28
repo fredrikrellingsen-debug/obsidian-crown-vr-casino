@@ -302,7 +302,10 @@ const audioSrc = await readFile('js/audio.js', 'utf8');
 eq(/loop\s*=\s*true/.test(audioSrc), false, 'audio.js contains no looping noise source');
 eq(/\b(sawtooth|'square'|"square")\b/.test(audioSrc), false, 'audio.js uses no raw square/sawtooth pipes');
 eq(/\.mp3|\.wav|\.ogg|\.m4a/.test(audioSrc), false, 'audio.js references no external audio file');
-eq(audioSrc.includes('src.loop = false') && audioSrc.includes('src.stop('), true, 'noise bursts are never looped and always stopped');
+eq(audioSrc.includes('createBufferSource') || audioSrc.includes('AudioBufferSource'), false, 'audio.js creates no buffer-source noise at all');
+eq(audioSrc.includes('_noiseBurst'), false, 'the noise burst generator is gone (replaced by tonal transients)');
+eq(audioSrc.includes('white noise') || audioSrc.includes('pink noise') || audioSrc.includes('brown noise'), false, 'no noise generator of any colour');
+eq(audioSrc.includes('startMusic(') && audioSrc.includes('getScheduledNoteCount('), true, 'music scheduler exposes start + note counter');
 eq(audioSrc.includes('createDynamicsCompressor'), true, 'master bus has a compressor');
 eq(audioSrc.includes('createConvolver'), true, 'master bus has a convolution room');
 for (const bus of ['musicGain', 'sfxGain', 'ambienceGain']) {
@@ -320,7 +323,7 @@ for (const m of ['playButtonClick', 'playSpinStart', 'playReelStop', 'playScatte
 globalThis.window = globalThis.window || {};
 const { CasinoAudio } = await import('../js/audio.js');
 const audio = new CasinoAudio();
-eq(audio.musicVolume, 0.2, 'music defaults to 20 %');
+eq(audio.musicVolume, 0.22, 'music defaults to 22 %');
 eq(audio.musicChannel, 'jazz', 'music defaults to the jazz channel');
 eq(audio.muted, false, 'audio starts unmuted');
 eq(audio.setMusicChannel('lounge'), 'lounge', 'music channel can switch to lounge');
@@ -335,7 +338,7 @@ const savedAudio = JSON.parse(store.get('obsidian_crown_audio_v1'));
 eq(savedAudio.musicChannel, 'jazz', 'audio channel is persisted');
 eq(savedAudio.musicVolume, 1, 'audio volume is persisted');
 const audio2 = new CasinoAudio();
-eq(audio2.musicVolume, 1, 'audio settings survive a reload');
+eq(audio2.musicVolume, audio.musicVolume, 'audio settings survive a reload');
 
 Date.now = realNow;
 

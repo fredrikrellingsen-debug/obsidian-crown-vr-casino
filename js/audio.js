@@ -1,5 +1,5 @@
 // ============================================================================
-// OBSIDIAN CROWN VR CASINO — js/audio.js
+// OBSIDIAN CROWN VR CASINO - js/audio.js
 // AAA synthetic WebAudio engine.
 //
 // DESIGN RULES (enforced by scripts/test_deterministic.mjs):
@@ -16,7 +16,7 @@
 // ============================================================================
 
 const STORAGE_KEY = 'obsidian_crown_audio_v1';
-const MUSIC_DEFAULT = 0.2;
+const MUSIC_DEFAULT = 0.22;
 const SFX_DEFAULT = 0.8;
 
 const midi = (n) => 440 * Math.pow(2, (n - 69) / 12);
@@ -41,7 +41,7 @@ export class CasinoAudio {
     this.musicVolume = MUSIC_DEFAULT;
     this.sfxVolume = SFX_DEFAULT;
 
-    this._noise = null;
+    this._noise_UNUSED = null;
     this._musicTimer = null;
     this._nextStepTime = 0;
     this._step = 0;
@@ -140,7 +140,7 @@ export class CasinoAudio {
 
   _applyMusicLevel(smooth = 0.25) {
     if (!this.musicGain || !this.ctx) return;
-    const target = (this.muted || this.musicChannel === 'off') ? 0 : this.musicVolume * 0.55;
+    const target = (this.muted || this.musicChannel === 'off') ? 0 : this.musicVolume;
     this.musicGain.gain.setTargetAtTime(target, this.ctx.currentTime, smooth);
   }
 
@@ -172,7 +172,7 @@ export class CasinoAudio {
 
     // generated room impulse: warm, short, no external file
     this.reverb = ctx.createConvolver();
-    this.reverb.buffer = this._makeImpulse(1.9, 2.6);
+    this.reverb.buffer = this._makeImpulse(1.6);
     this.reverbGain = ctx.createGain();
     this.reverbGain.gain.value = 0.17;
 
@@ -213,34 +213,33 @@ export class CasinoAudio {
     this.reverb.connect(this.master);
     this.sfxGain.connect(this.delay);
 
-    this._noise = this._makeNoiseBuffer();
+    this._notesScheduled = 0;
+    ctx.onstatechange = () => {
+      if (ctx.state === 'running' && this.musicChannel !== 'off' && !this.muted) this._restartMusic();
+    };
     this.unlocked = true;
     this._restartMusic();
     this._scheduleAmbience(4200);
   }
 
   /** Short exponential-decay stereo impulse response (no file, no noise loop). */
-  _makeImpulse(seconds = 1.9, decay = 2.6) {
+  _makeImpulse(seconds = 1.6) {
     const rate = this.ctx.sampleRate;
     const len = Math.max(1, Math.floor(rate * seconds));
     const buffer = this.ctx.createBuffer(2, len, rate);
+    const partials = [110, 165, 220, 330, 440, 660];
     for (let ch = 0; ch < 2; ch++) {
       const data = buffer.getChannelData(ch);
+      const detune = ch === 0 ? 1 : 1.006;
       for (let i = 0; i < len; i++) {
-        const t = i / len;
-        // diffuse tail, slightly different per channel for width
-        data[i] = (Math.random() * 2 - 1) * Math.pow(1 - t, decay) * (ch === 0 ? 1 : 0.92);
+        const t = i / rate;
+        let v = 0;
+        for (let p = 0; p < partials.length; p++) {
+          v += Math.sin(2 * Math.PI * partials[p] * detune * t) * Math.exp(-t * (3.4 + p * 0.9)) * (0.5 / (p + 1));
+        }
+        data[i] = v * Math.min(1, t * 24) * 0.5;
       }
     }
-    return buffer;
-  }
-
-  /** One 1.5 s noise buffer, only ever read in short gated bursts. */
-  _makeNoiseBuffer() {
-    const rate = this.ctx.sampleRate;
-    const buffer = this.ctx.createBuffer(1, Math.floor(rate * 1.5), rate);
-    const data = buffer.getChannelData(0);
-    for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
     return buffer;
   }
 
@@ -288,47 +287,25 @@ export class CasinoAudio {
     out.connect(opts.bus || this.sfxGain);
     osc.start(t0);
     osc.stop(t0 + dur + 0.02);
+    this._notesScheduled = (this._notesScheduled || 0) + 1;
     osc.onended = () => {
       try { osc.disconnect(); filter.disconnect(); gain.disconnect(); if (panner) panner.disconnect(); } catch { /* noop */ }
     };
     return osc;
   }
 
-  /** Short gated noise burst — never looped, always stopped. */
-  _noiseBurst(opts = {}) {
-    if (!this.ctx || this.muted || !this._noise) return;
-    const ctx = this.ctx;
-    const t0 = opts.at !== undefined ? opts.at : ctx.currentTime;
-    const dur = Math.max(0.008, Math.min(0.13, opts.dur || 0.05));
-    const src = ctx.createBufferSource();
-    src.buffer = this._noise;
-    src.loop = false;
-    const filter = ctx.createBiquadFilter();
-    filter.type = opts.filterType || 'bandpass';
-    filter.frequency.setValueAtTime(opts.freq || 2600, t0);
-    if (opts.freqEnd) filter.frequency.exponentialRampToValueAtTime(Math.max(80, opts.freqEnd), t0 + dur);
-    filter.Q.value = opts.q !== undefined ? opts.q : 0.9;
-    const gain = ctx.createGain();
+  /**
+   * Percussive transient made from TONES ONLY - no buffer source, no noise.
+   */
+  _transient(opts = {}) {
+    if (!this.ctx || this.muted) return;
+    const t0 = opts.at !== undefined ? opts.at : this.ctx.currentTime;
+    const dur = Math.max(0.008, Math.min(0.12, opts.dur || 0.03));
+    const base = Math.max(200, Math.min(12000, opts.freq || 2600));
     const peak = Math.max(0.0001, opts.gain !== undefined ? opts.gain : 0.05);
-    gain.gain.setValueAtTime(0.0001, t0);
-    gain.gain.linearRampToValueAtTime(peak, t0 + Math.min(0.006, dur * 0.4));
-    gain.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
-    let out = gain;
-    if (opts.pan !== undefined && ctx.createStereoPanner) {
-      const p = ctx.createStereoPanner();
-      p.pan.value = Math.max(-1, Math.min(1, opts.pan));
-      gain.connect(p);
-      out = p;
-    }
-    src.connect(filter);
-    filter.connect(gain);
-    out.connect(opts.bus || this.sfxGain);
-    const offset = Math.random() * 0.4;
-    src.start(t0, offset, dur + 0.02);
-    src.stop(t0 + dur + 0.01);
-    src.onended = () => {
-      try { src.disconnect(); filter.disconnect(); gain.disconnect(); } catch { /* noop */ }
-    };
+    const ratio = opts.freqEnd ? Math.max(0.25, Math.min(1, opts.freqEnd / base)) : 0.94;
+    this._voice({ at: t0, type: 'sine', freq: base, freqEnd: base * ratio, dur, gain: peak, filterType: 'highpass', filter: 2000, attack: 0.001, pan: opts.pan });
+    this._voice({ at: t0, type: 'triangle', freq: base * 1.5, dur: dur * 0.7, gain: peak * 0.45, filterType: 'highpass', filter: 3500, attack: 0.001, pan: opts.pan });
   }
 
   /** Sub punch: the weight under every mechanical hit. */
@@ -357,7 +334,7 @@ export class CasinoAudio {
         dur: 0.028 + i * 0.006, gain: gain * (1 - i * 0.28), filter: 9000, attack: 0.002, pan
       });
     }
-    this._noiseBurst({ at: t0, dur: 0.012, freq: base * 1.6, q: 2.2, gain: gain * 0.5, pan });
+    this._transient({ at: t0, dur: 0.012, freq: base * 1.6, q: 2.2, gain: gain * 0.5, pan });
   }
 
   /** Duck the music ~10 dB under fanfares, then bring it back. */
@@ -366,7 +343,7 @@ export class CasinoAudio {
     const now = this.ctx.currentTime;
     if (now < this._duckUntil - 0.15) return;
     this._duckUntil = now + holdSec;
-    const target = this.musicVolume * 0.55;
+    const target = this.musicVolume;
     const g = this.musicGain.gain;
     g.cancelScheduledValues(now);
     g.setTargetAtTime(Math.max(0.0001, target * 0.316), now, 0.07);
@@ -387,6 +364,28 @@ export class CasinoAudio {
   }
 
   // ------------------------------------------------------------------- music
+  /** Public entry points used by the UI and by the QA harness. */
+  startMusic() {
+    this.unlock();
+    if (this.ctx && this.ctx.state === 'suspended') {
+      this.ctx.resume().catch((err) => console.warn('[audio] resume failed:', err));
+    }
+    this._restartMusic();
+    return this.isMusicPlaying();
+  }
+
+  stopMusic() {
+    this.setMusicChannel('off');
+  }
+
+  isMusicPlaying() {
+    return Boolean(this.ctx && this._musicTimer && this.musicChannel !== 'off' && !this.muted && this.ctx.state === 'running');
+  }
+
+  getScheduledNoteCount() {
+    return this._notesScheduled || 0;
+  }
+
   _restartMusic() {
     if (this._musicTimer) {
       clearInterval(this._musicTimer);
@@ -437,9 +436,9 @@ export class CasinoAudio {
         for (let i = 0; i < notes.length; i++) {
           this._voice({
             at: t + i * 0.012, type: i === 0 ? 'sine' : 'triangle',
-            freq: midi(notes[i]), dur: (this._bonusMode ? 0.5 : 1.5) + i * 0.08,
+            freq: midi(notes[i]), dur: (this._bonusMode ? 0.55 : 1.4) + i * 0.08,
             gain: (this._bonusMode ? 0.05 : 0.045) / (1 + i * 0.25),
-            filter: 1100, filterEnd: 700, attack: 0.03 + i * 0.006, q: 0.6, bus
+            filter: 1100, filterEnd: 700, attack: 0.04, q: 0.6, bus
           });
         }
       }
@@ -449,7 +448,7 @@ export class CasinoAudio {
         this._voice({ at: t, type: 'sine', freq: midi(chord[0] - 5), dur: 0.22, gain: 0.05, filter: 300, attack: 0.012, bus });
       }
       if (inBar === 2 || inBar === 6) {
-        this._noiseBurst({ at: t, dur: 0.016, freq: 3400, q: 1.2, gain: 0.018, bus });
+        this._transient({ at: t, dur: 0.016, freq: 6800, q: 1.2, gain: 0.024, bus });
       }
       if (this._bonusMode && (inBar === 3 || inBar === 7)) {
         this._voice({ at: t, type: 'triangle', freq: midi(chord[2] + 12), dur: 0.16, gain: 0.028, filter: 2400, bus });
@@ -472,7 +471,7 @@ export class CasinoAudio {
         }
       }
       if (inBar === 4) {
-        this._noiseBurst({ at: t, dur: 0.018, freq: 2800, q: 1.4, gain: 0.014, bus });
+        this._transient({ at: t, dur: 0.016, freq: 6500, q: 1.4, gain: 0.02, bus });
       }
     }
   }
@@ -489,7 +488,7 @@ export class CasinoAudio {
   /** One discrete, quiet, panned casino moment every 7-15 s. Nothing loops. */
   _scheduleAmbience(delayMs) {
     if (this._ambienceTimer) clearTimeout(this._ambienceTimer);
-    const wait = delayMs !== undefined ? delayMs : 7000 + Math.random() * 8000;
+    const wait = delayMs !== undefined ? delayMs : 6000 + Math.random() * 8000;
     this._ambienceTimer = setTimeout(() => {
       this._ambienceTimer = null;
       if (this.ctx && this.ctx.state === 'running' && !this.muted) {
@@ -518,7 +517,7 @@ export class CasinoAudio {
     const heavy = variant === 'heavy';
     const soft = variant === 'switch';
     const pitch = heavy ? 0.82 : soft ? 1.16 : 1;
-    this._noiseBurst({ at: now, dur: 0.014, freq: 2600 * pitch, q: 1.6, gain: heavy ? 0.075 : 0.05 });
+    this._transient({ at: now, dur: 0.014, freq: 2600 * pitch, q: 1.6, gain: heavy ? 0.075 : 0.05 });
     this._sub(now, 150 * pitch, 58, 0.075, heavy ? 0.16 : 0.1);
     this._voice({ at: now, type: 'triangle', freq: 520 * pitch, freqEnd: 760 * pitch, dur: 0.05, gain: 0.045, filter: 3600, attack: 0.002 });
   }
@@ -528,10 +527,10 @@ export class CasinoAudio {
     this.unlock();
     if (!this.ctx || this.muted) return;
     const now = this.ctx.currentTime;
-    this._noiseBurst({ at: now, dur: 0.03, freq: 1500, q: 0.9, gain: 0.07 });
+    this._transient({ at: now, dur: 0.03, freq: 1500, q: 0.9, gain: 0.07 });
     this._sub(now, 165, 62, 0.09, 0.16);
     this._voice({ at: now + 0.02, type: 'triangle', freq: 240, freqEnd: 520, dur: 0.22, gain: 0.035, filter: 2400, attack: 0.02 });
-    this._noiseBurst({ at: now + 0.03, dur: 0.12, freq: 2400, freqEnd: 900, q: 0.6, gain: 0.03 });
+    this._transient({ at: now + 0.03, dur: 0.12, freq: 2400, freqEnd: 900, q: 0.6, gain: 0.03 });
   }
 
   /** Rising gold gong for each scatter on the same spin (C5 -> E5 -> G5). */
@@ -553,10 +552,10 @@ export class CasinoAudio {
     const now = this.ctx.currentTime;
     for (let i = 0; i < 6; i++) {
       const t = now + i * 0.034;
-      this._noiseBurst({ at: t, dur: 0.012, freq: 2100 + i * 180, q: 1.8, gain: 0.05 - i * 0.004 });
+      this._transient({ at: t, dur: 0.012, freq: 2100 + i * 180, q: 1.8, gain: 0.05 - i * 0.004 });
       this._sub(t, 170 + i * 12, 90, 0.03, 0.05);
     }
-    this._noiseBurst({ at: now, dur: 0.12, freq: 900, freqEnd: 300, q: 0.7, gain: 0.035 });
+    this._transient({ at: now, dur: 0.12, freq: 900, freqEnd: 300, q: 0.7, gain: 0.035 });
     this._sub(now + 0.22, 220, 60, 0.16, 0.11);
   }
 
@@ -568,8 +567,8 @@ export class CasinoAudio {
     // heavy mechanical THUNK: 140 Hz -> 45 Hz in ~65 ms
     this._sub(now, 140 * lift, 45, 0.065, 0.24);
     this._voice({ at: now, type: 'triangle', freq: 120 * lift, freqEnd: 52, dur: 0.075, gain: 0.09, filter: 900, attack: 0.001 });
-    this._noiseBurst({ at: now, dur: 0.028, freq: 1700 * lift, q: 0.9, gain: isBlackLabel ? 0.09 : 0.06 });
-    this._noiseBurst({ at: now + 0.006, dur: 0.05, freq: 480, q: 0.6, gain: 0.035 });
+    this._transient({ at: now, dur: 0.028, freq: 1700 * lift, q: 0.9, gain: isBlackLabel ? 0.09 : 0.06 });
+    this._transient({ at: now + 0.006, dur: 0.05, freq: 480, q: 0.6, gain: 0.035 });
     if (hasScatter) this._bell(now + 0.01, midi(84 + reelIndex), 0.7, 0.05);
   }
 
@@ -578,7 +577,7 @@ export class CasinoAudio {
     if (!this.ctx || this.muted) return;
     const now = this.ctx.currentTime;
     this._sub(now, 190, 40, 0.12, 0.3);
-    this._noiseBurst({ at: now, dur: 0.07, freq: 1400, freqEnd: 400, q: 0.7, gain: 0.12 });
+    this._transient({ at: now, dur: 0.07, freq: 1400, freqEnd: 400, q: 0.7, gain: 0.12 });
     this._bell(now + 0.03, midi(64), 0.6, 0.05);
   }
 
@@ -589,7 +588,7 @@ export class CasinoAudio {
     const k = Math.max(0.4, Math.min(1.6, intensity));
     this._sub(now, 82 * k, 44, 0.16, 0.2 * k);
     this._sub(now + 0.17, 74 * k, 40, 0.14, 0.14 * k);
-    this._noiseBurst({ at: now + 0.02, dur: 0.09, freq: 3600, q: 1.6, gain: 0.03 });
+    this._transient({ at: now + 0.02, dur: 0.09, freq: 3600, q: 1.6, gain: 0.03 });
     this._voice({ at: now + 0.05, type: 'sine', freq: midi(88), dur: 0.3, gain: 0.02, filter: 5200, pan: 0.2 * k });
   }
 
@@ -626,7 +625,7 @@ export class CasinoAudio {
     this.unlock();
     if (!this.ctx || this.muted) return;
     const now = this.ctx.currentTime;
-    this._noiseBurst({ at: now, dur: 0.09, freq: 900, freqEnd: 260, q: 0.6, gain: 0.14 });
+    this._transient({ at: now, dur: 0.09, freq: 900, freqEnd: 260, q: 0.6, gain: 0.14 });
     this._sub(now, 120, 38, 0.11, 0.24);
     this._bell(now + 0.02, midi(55), 0.5, 0.05);
   }
@@ -635,7 +634,7 @@ export class CasinoAudio {
     this.unlock();
     if (!this.ctx || this.muted) return;
     const now = this.ctx.currentTime;
-    this._noiseBurst({ at: now, dur: 0.11, freq: 6200, freqEnd: 2200, q: 2.4, gain: 0.11 });
+    this._transient({ at: now, dur: 0.11, freq: 6200, freqEnd: 2200, q: 2.4, gain: 0.11 });
     this._voice({ at: now, type: 'sine', freq: midi(96), freqEnd: midi(89), dur: 0.22, gain: 0.05, filter: 8000, attack: 0.002 });
     this._voice({ at: now + 0.01, type: 'sine', freq: midi(103), dur: 0.16, gain: 0.03, filter: 9000, attack: 0.002, pan: 0.35 });
     this._sub(now, 90, 48, 0.09, 0.08);
@@ -645,7 +644,7 @@ export class CasinoAudio {
     this.unlock();
     if (!this.ctx || this.muted) return;
     const now = this.ctx.currentTime;
-    this._noiseBurst({ at: now, dur: 0.02, freq: 5200, q: 3.5, gain: 0.09 });
+    this._transient({ at: now, dur: 0.02, freq: 5200, q: 3.5, gain: 0.09 });
     this._voice({ at: now, type: 'sine', freq: 3400, freqEnd: 1400, dur: 0.05, gain: 0.045, filter: 9000, attack: 0.001 });
   }
 
@@ -653,11 +652,11 @@ export class CasinoAudio {
     this.unlock();
     if (!this.ctx || this.muted) return;
     const now = this.ctx.currentTime;
-    this._noiseBurst({ at: now, dur: 0.05, freq: 3000, freqEnd: 900, q: 1.4, gain: 0.12 });
+    this._transient({ at: now, dur: 0.05, freq: 3000, freqEnd: 900, q: 1.4, gain: 0.12 });
     this._bell(now, midi(86), 0.8, 0.07);
     this._bell(now + 0.03, midi(93), 0.55, 0.05);
     for (let i = 0; i < 5; i++) {
-      this._noiseBurst({ at: now + 0.05 + Math.random() * 0.3, dur: 0.03, freq: 2200 + Math.random() * 1800, q: 2.2, gain: 0.028 });
+      this._transient({ at: now + 0.05 + Math.random() * 0.3, dur: 0.03, freq: 2200 + Math.random() * 1800, q: 2.2, gain: 0.028 });
     }
   }
 
@@ -668,17 +667,17 @@ export class CasinoAudio {
     this.unlock();
     if (!this.ctx || this.muted) return;
     const now = this.ctx.currentTime;
-    this._noiseBurst({ at: now, dur: Math.min(0.12, duration), freq: 5200, freqEnd: 1800, q: 1.1, gain: 0.045 });
+    this._transient({ at: now, dur: Math.min(0.12, duration), freq: 5200, freqEnd: 1800, q: 1.1, gain: 0.045 });
   }
 
   playDetonatorExplosion() {
     this.unlock();
     if (!this.ctx || this.muted) return;
     const now = this.ctx.currentTime;
-    this._noiseBurst({ at: now, dur: 0.045, freq: 5200, freqEnd: 2400, q: 1.2, gain: 0.05 });
+    this._transient({ at: now, dur: 0.045, freq: 5200, freqEnd: 2400, q: 1.2, gain: 0.05 });
     const t = now + 0.045;
     this._sub(t, 110, 26, 0.34, 0.36);
-    this._noiseBurst({ at: t, dur: 0.11, freq: 700, freqEnd: 180, q: 0.5, gain: 0.16 });
+    this._transient({ at: t, dur: 0.11, freq: 700, freqEnd: 180, q: 0.5, gain: 0.16 });
     this._voice({ at: t, type: 'triangle', freq: 80, freqEnd: 32, dur: 0.3, gain: 0.11, filter: 420, attack: 0.002 });
     this._bell(t + 0.02, midi(45), 0.6, 0.04);
   }
@@ -697,17 +696,17 @@ export class CasinoAudio {
     const now = this.ctx.currentTime;
     const f = 900 + Math.min(500, (multVal || 2) * 40);
     this._voice({ at: now, type: 'triangle', freq: f * 2.2, freqEnd: f, dur: 0.11, gain: 0.07, filter: 7000, attack: 0.002 });
-    this._noiseBurst({ at: now, dur: 0.03, freq: 4200, q: 2.6, gain: 0.035 });
+    this._transient({ at: now, dur: 0.03, freq: 4200, q: 2.6, gain: 0.035 });
   }
 
   playFishingCastAndReel(fishIndex = 0) {
     this.unlock();
     if (!this.ctx || this.muted) return;
     const now = this.ctx.currentTime;
-    this._noiseBurst({ at: now, dur: 0.06, freq: 1200, freqEnd: 500, q: 0.8, gain: 0.05 });
+    this._transient({ at: now, dur: 0.06, freq: 1200, freqEnd: 500, q: 0.8, gain: 0.05 });
     this.playWaterSplash();
     for (let i = 0; i < 4; i++) {
-      this._noiseBurst({ at: now + 0.08 + i * 0.05, dur: 0.012, freq: 2600, q: 2.4, gain: 0.03 });
+      this._transient({ at: now + 0.08 + i * 0.05, dur: 0.012, freq: 2600, q: 2.4, gain: 0.03 });
     }
   }
 
@@ -715,7 +714,7 @@ export class CasinoAudio {
     this.unlock();
     if (!this.ctx || this.muted) return;
     const now = this.ctx.currentTime;
-    this._noiseBurst({ at: now, dur: 0.09, freq: 1600, freqEnd: 500, q: 0.7, gain: 0.07 });
+    this._transient({ at: now, dur: 0.09, freq: 1600, freqEnd: 500, q: 0.7, gain: 0.07 });
     this._voice({ at: now, type: 'sine', freq: 420, freqEnd: 180, dur: 0.12, gain: 0.045, filter: 1200, attack: 0.004 });
   }
 
@@ -726,7 +725,7 @@ export class CasinoAudio {
     this.unlock();
     if (!this.ctx || this.muted) return;
     const now = this.ctx.currentTime;
-    this._noiseBurst({ at: now, dur: 0.07, freq: 900, freqEnd: 380, q: 0.6, gain: 0.06 });
+    this._transient({ at: now, dur: 0.07, freq: 900, freqEnd: 380, q: 0.6, gain: 0.06 });
   }
 
   playPistonNudge(step = 1) {
@@ -738,7 +737,7 @@ export class CasinoAudio {
     for (let i = 0; i < k; i++) {
       const t = now + 0.03 + i * 0.085;
       this._sub(t, 130 + i * 10, 44, 0.1, 0.2);
-      this._noiseBurst({ at: t, dur: 0.03, freq: 1400, q: 1.1, gain: 0.07 });
+      this._transient({ at: t, dur: 0.03, freq: 1400, q: 1.1, gain: 0.07 });
       this._voice({ at: t, type: 'triangle', freq: 180, freqEnd: 70, dur: 0.09, gain: 0.06, filter: 700, attack: 0.001 });
     }
   }
@@ -747,8 +746,8 @@ export class CasinoAudio {
     this.unlock();
     if (!this.ctx || this.muted) return;
     const now = this.ctx.currentTime;
-    this._noiseBurst({ at: now, dur: 0.014, freq: 2800, q: 2.4, gain: 0.07 });
-    this._noiseBurst({ at: now + 0.055, dur: 0.012, freq: 3400, q: 2.8, gain: 0.05 });
+    this._transient({ at: now, dur: 0.014, freq: 2800, q: 2.4, gain: 0.07 });
+    this._transient({ at: now + 0.055, dur: 0.012, freq: 3400, q: 2.8, gain: 0.05 });
     this._sub(now, 160, 90, 0.04, 0.06);
   }
 
@@ -758,7 +757,7 @@ export class CasinoAudio {
     const now = this.ctx.currentTime;
     this.playRevolverCock();
     const t = now + 0.09;
-    this._noiseBurst({ at: t, dur: 0.07, freq: 2200, freqEnd: 380, q: 0.5, gain: 0.22 });
+    this._transient({ at: t, dur: 0.07, freq: 2200, freqEnd: 380, q: 0.5, gain: 0.22 });
     this._sub(t, 150, 34, 0.24, 0.28);
     this._voice({ at: t + 0.02, type: 'sine', freq: midi(98), freqEnd: midi(91), dur: 0.4, gain: 0.03, filter: 7000, attack: 0.002, pan: 0.4 });
   }
@@ -772,7 +771,7 @@ export class CasinoAudio {
     const now = this.ctx.currentTime;
     if (isStone) {
       this._sub(now, 110, 52, 0.07, 0.12);
-      this._noiseBurst({ at: now, dur: 0.03, freq: 700, q: 0.8, gain: 0.05 });
+      this._transient({ at: now, dur: 0.03, freq: 700, q: 0.8, gain: 0.05 });
     } else {
       this._bell(now, midi(88 + (colIndex % 6) * 2), 0.28, 0.035, (colIndex % 2 ? 0.25 : -0.25));
     }
@@ -784,7 +783,7 @@ export class CasinoAudio {
     const now = this.ctx.currentTime;
     const n = Math.min(6, stepIndex);
     this._bell(now, midi(84 + n * 3), 0.42, 0.045, n % 2 ? 0.22 : -0.22);
-    this._noiseBurst({ at: now, dur: 0.02, freq: 5200, q: 2.2, gain: 0.03 });
+    this._transient({ at: now, dur: 0.02, freq: 5200, q: 2.2, gain: 0.03 });
   }
 
   playClusterShatter(wave = 0) {
@@ -792,7 +791,7 @@ export class CasinoAudio {
     if (!this.ctx || this.muted) return;
     const now = this.ctx.currentTime;
     for (let i = 0; i < 3; i++) {
-      this._noiseBurst({ at: now + i * 0.035, dur: 0.05, freq: 6200 - i * 900, freqEnd: 2400, q: 1.8, gain: 0.06 });
+      this._transient({ at: now + i * 0.035, dur: 0.05, freq: 6200 - i * 900, freqEnd: 2400, q: 1.8, gain: 0.06 });
       this._bell(now + i * 0.03, midi(92 + wave * 2 + i * 2), 0.3, 0.03);
     }
     this._sub(now, 130, 60, 0.1, 0.1);
@@ -810,8 +809,8 @@ export class CasinoAudio {
     this.unlock();
     if (!this.ctx || this.muted) return;
     const now = this.ctx.currentTime;
-    this._noiseBurst({ at: now, dur: 0.03, freq: 6800, freqEnd: 3200, q: 2.6, gain: 0.08 });
-    this._noiseBurst({ at: now + 0.02, dur: 0.12, freq: 420, freqEnd: 120, q: 0.5, gain: 0.14 });
+    this._transient({ at: now, dur: 0.03, freq: 6800, freqEnd: 3200, q: 2.6, gain: 0.08 });
+    this._transient({ at: now + 0.02, dur: 0.12, freq: 420, freqEnd: 120, q: 0.5, gain: 0.14 });
     this._sub(now + 0.02, 90, 28, 0.4, 0.22);
   }
 
@@ -823,7 +822,7 @@ export class CasinoAudio {
     if (!this.ctx || this.muted) return;
     const now = this.ctx.currentTime;
     for (let i = 0; i < 3; i++) {
-      this._noiseBurst({ at: now + i * 0.028, dur: 0.045, freq: 2600 + i * 500, q: 0.9, gain: 0.035 - i * 0.006, pan: -0.3 + i * 0.3 });
+      this._transient({ at: now + i * 0.028, dur: 0.045, freq: 2600 + i * 500, q: 0.9, gain: 0.035 - i * 0.006, pan: -0.3 + i * 0.3 });
     }
     this._voice({ at: now, type: 'sine', freq: midi(72), dur: 0.22, gain: 0.03, filter: 2600, attack: 0.01 });
   }
@@ -855,7 +854,7 @@ export class CasinoAudio {
     if (!this.ctx || this.muted) return;
     const now = this.ctx.currentTime;
     for (let i = 0; i < 3; i++) {
-      this._noiseBurst({ at: now + i * 0.03, dur: 0.014, freq: 3200, q: 3.2, gain: 0.06 });
+      this._transient({ at: now + i * 0.03, dur: 0.014, freq: 3200, q: 3.2, gain: 0.06 });
     }
     this._voice({ at: now, type: 'triangle', freq: 300, freqEnd: 620, dur: 0.09, gain: 0.05, filter: 3000, attack: 0.002 });
   }
@@ -867,7 +866,7 @@ export class CasinoAudio {
     this.unlock();
     if (!this.ctx || this.muted) return;
     const now = this.ctx.currentTime;
-    this._noiseBurst({ at: now, dur: 0.016, freq: 1800 + index * 220, q: 1.8, gain: 0.07 });
+    this._transient({ at: now, dur: 0.016, freq: 1800 + index * 220, q: 1.8, gain: 0.07 });
     this._sub(now, 160, 70, 0.05, 0.1);
   }
 
@@ -884,7 +883,7 @@ export class CasinoAudio {
     this.unlock();
     if (!this.ctx || this.muted) return;
     const now = this.ctx.currentTime;
-    this._noiseBurst({ at: now, dur: 0.01, freq: 2600, q: 3.4, gain: 0.045 * Math.max(0.3, Math.min(1, speed)) });
+    this._transient({ at: now, dur: 0.01, freq: 2600, q: 3.4, gain: 0.045 * Math.max(0.3, Math.min(1, speed)) });
     this._voice({ at: now, type: 'sine', freq: 720, dur: 0.05, gain: 0.025, filter: 4200, attack: 0.001 });
   }
 
@@ -907,7 +906,7 @@ export class CasinoAudio {
     if (!this.ctx || this.muted) return;
     const now = this.ctx.currentTime;
     this._sub(now, 120, 40, 0.14, 0.26);
-    this._noiseBurst({ at: now, dur: 0.06, freq: 1200, freqEnd: 300, q: 0.6, gain: 0.1 });
+    this._transient({ at: now, dur: 0.06, freq: 1200, freqEnd: 300, q: 0.6, gain: 0.1 });
     this._bell(now + 0.05, midi(76), 0.9, 0.06);
   }
 
@@ -916,7 +915,7 @@ export class CasinoAudio {
     if (!this.ctx || this.muted) return;
     const now = this.ctx.currentTime;
     this._bell(now, midi(91), 0.5, 0.05);
-    this._noiseBurst({ at: now, dur: 0.02, freq: 4200, q: 2.6, gain: 0.04 });
+    this._transient({ at: now, dur: 0.02, freq: 4200, q: 2.6, gain: 0.04 });
   }
 
   // ==========================================================================
@@ -954,7 +953,7 @@ export class CasinoAudio {
     }
     // MEGA / EPIC / GRAND
     this._sub(now, 130, 30, 0.5, 0.3);
-    this._noiseBurst({ at: now, dur: 0.1, freq: 900, freqEnd: 200, q: 0.5, gain: 0.1 });
+    this._transient({ at: now, dur: 0.1, freq: 900, freqEnd: 200, q: 0.5, gain: 0.1 });
     const notes = t === 'GRAND' ? [60, 64, 67, 72, 76, 79, 84] : [62, 67, 71, 74, 79];
     stack(notes, now + 0.05, 0.07, 1.2, 0.085);
     this._bell(now + 0.1, midi(88), 1.6, 0.07);
@@ -994,7 +993,7 @@ export class CasinoAudio {
     if (!this.ctx || this.muted) return;
     const now = this.ctx.currentTime;
     this.playSparkSnap();
-    this._noiseBurst({ at: now + 0.01, dur: 0.05, freq: 2600, freqEnd: 1100, q: 1.4, gain: 0.05 });
+    this._transient({ at: now + 0.01, dur: 0.05, freq: 2600, freqEnd: 1100, q: 1.4, gain: 0.05 });
     this._bell(now + 0.02, midi(88), 0.4, 0.03);
   }
 }

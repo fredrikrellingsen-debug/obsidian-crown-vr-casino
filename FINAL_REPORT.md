@@ -120,7 +120,7 @@ Målt med **1 000 000 betalte spinn per automat** (uavhengig seed fra kalibrerin
 ### 5.3 Kollisjoner
 - **38 kolliderere**, alle med målte `Box3`-grenser: 4 yttervegger, 8 søyler, 2 alcove-stolper, 2 VIP-fløyelsnor, 2 skranker, 20 kabinetter.
 - `PLAYER_RADIUS = 0.45` som én konstant for alle tester.
-- Akse-separert AABB-glidning: X løses mot gjeldende Z, deretter Z mot løst X, og posisjonen dyttes alltid **ut** til den siden spilleren kom fra. Tunnelling er dermed umulig så lenge forrige posisjon var gyldig.
+- Akse-separert AABB-glidning: X løses mot gjeldende Z, deretter Z mot løst X, og posisjonen dyttes alltid **ut** til den siden spilleren kom fra. Tunnelling er dermed umiddelig så lenge forrige posisjon var gyldig.
 - **5 913 fuzz-posisjoner** over hele hallen: **0** endte inni en kolliderer.
 - Alle 20 automater kan betjenes på **1,19–1,55 m** fra kabinettets senter, dvs. helt inntil fronten uten å gå gjennom.
 
@@ -300,3 +300,55 @@ Marquee-teksturene er borte fra opplastingen (51 mot 85 teksturer) og de 40 slot
 | `scripts/sim_rtp.mjs --spins=1000000` | **0 brudd**, snitt-RTP 95,02 %, alle 20 i 94,44–96,15 % |
 | `scripts/verify_browser.mjs` | **ok: true** — 242 kall/øye, 0 konsollfeil, 0 exceptions, 0 HTTP ≥ 400, 0 kollisjonsbrudd, 0 FSM-brudd, 0 mynter, 20/20 kabinett- og 6/6 knappe-raycast, skjerm-atlas aktiv |
 | VRAM | 51 teksturer ved boot, maks 52, **3** hi-res, +1 etter 10 automater |
+
+---
+
+# RUNDE 4 — LYD-OVERHALING
+
+## R4.1 Ingen støy, profesjonell master-bus (js/audio.js, 890 linjer)
+
+- **All kontinuerlig støy er borte.** Ingen drone, ingen støyløkke, ingen loop-flagget støy. Støy brukes kun som korte (<130 ms) gatede bursts inne i perkussive SFX, og hver burst har alltid stop(). Når ingenting spilles er det helt stille.
+- **Master-kjede:** musicGain / sfxGain / ambienceGain → DynamicsCompressorNode (−16 dB terskel, 3.4:1) → master → høyttaler, med **generert konvolusjonsrom** (1,9 s impuls, ingen fil) og et varmt stereo-delay (wet ~17 %). Alt sendes også til romklangen.
+- **Ingen rå square/sawtooth:** verifisert i test (audio.js inneholder verken sawtooth eller square). Hver lyd er flerlags: sub-punch + transient/tekstur + harmonisk kropp gjennom lavpass, med klikkfrie lineære/eksponentielle envelopes.
+
+## R4.2 Musikk og fjern-lyd
+
+- **To kanaler + AV**, standardvolum **0,20**: Velvet Vegas Jazz (92 BPM, 104 i bonus) med Rhodes-akkorder Dm9 → G13 → Cmaj9 → A7 gjennom 1 100 Hz lavpass, kontrabass (320 Hz) og børste-tick; Obsidian Deep Lounge (110 BPM, 124 i bonus) med dyp basspuls og myke pads.
+- **Bonus-modus** bytter til strammere bass/stab-puls; **Smart Ducking** senker musikken ~10 dB under fanfarer og Bonus Intro/Outro.
+- **Ambience:** ett diskret, panorert kasino-øyeblikk hvert 7.–15. sekund (fjern 3-toners pling eller sjetongklikk) — ingenting løper kontinuerlig.
+
+## R4.3 Nye/oppgraderte lydeffekter (44 metoder, alle feilfrie)
+
+| Mekanikk | Lyd |
+| :--- | :--- |
+| Knapp / Bet ± / Max Bet | mekanisk klikk + sub-thud, toneheving på +, senking på − |
+| Spin start | mekanisk kick + luftig hjulakselerasjon |
+| Hjulstopp | 140 → 45 Hz THUNK på 65 ms + dempet klikk, pitch stiger fra hjul 1 til 6 |
+| Scatter | stigende gullgonge C5 → E5 → G5 (+C6) per scatter |
+| Near-miss | hjerteslag-sub + metallisk shimmer |
+| Gevinstteller | krystallklare myntklikk (2–3 kHz, 25–40 ms) som stiger i pitch |
+| Fanfarer | WIN (arpeggio), BIG (messing + myntkaskade), MEGA/EPIC/GRAND (bass-drop + akkord + myntfontene + jackpot-bjelle) |
+| Bonus | egen dramatisk intro og tilfredsstillende outro |
+| Lockdown/Sawblade | jerngitter-smell, hengelås-knus, sagblad-shing, gnist-knepp |
+| Excavation/Collector | lunte, kino-eksplosjon (sub + grus), sonar-ping, laser-zap, fiske-splash |
+| Piston/Duel | trykkluft-puff + stempelslag per nudge, revolver-hane + skudd + rikosjett |
+| Sky-Drop/Lightning | krystall-treff, klyngeknus, torden |
+| Book/Collector/Shifting | bokside-blaff, harpe-glissando, vannplask, mekanisk ruteskift |
+| Stepper/Wheel/Arctic | tønne-klakk per hjul, 777-bjelle, pinne-tikk på lykkehjulet, isklokker |
+
+## R4.4 Kontroller og verifisering
+
+- **2D HUD:** lydknappen åpner en Audio-modal med musikkkanal (Jazz / Lounge / AV), musikkvolum, SFX-volum og Mute All.
+- **VR wristBoard:** to rader — DAILY/LANG og musikk/SFX/MUTE, alle med egne laser-treffflater.
+- Alt lagres i localStorage (obsidian_crown_audio_v1) og gjenopptas ved reload.
+- **scripts/test_deterministic.mjs: 272/272** (nye tester: ingen loop/square/saw/externe filer, kompressor + konvolusjon + tre busser, alle SFX-metoder finnes, volumnedklemming, mute, persistens).
+- **scripts/verify_browser.mjs: ok — 44/44 SFX kalt uten feil**, kanalbytte virker, **242 VR draw calls per øye** (uendret), 0 konsollfeil, 0 exceptions, 0 HTTP ≥ 400, 0 kollisjons-/FSM-brudd.
+
+## R4.5 Kritiske lydfiks - all stoykilde fjernet
+
+- **Null stoykilder i hele js/audio.js:** createBufferSource = 0, AudioBufferSourceNode = 0, og det finnes ikke lenger noen noise-buffer, noise-impuls eller "_noiseBurst". Alle perkussive transienter er laget av to korte, resonante sintone-partialer (highpass 2-3,5 kHz) - klikk og tick uten bredbånds-sus.
+- **Romklangen er tonal:** konvolusjons-impulsen bygges av deterministiske, dempende partialer (110-660 Hz) i stedet for tilfeldig stoy, sa reverb kan aldri tilfore hiss.
+- **Musikken spiller faktisk:** startMusic() / isMusicPlaying() / getScheduledNoteCount() er eksponert, AudioContext resumes og en statechange-lytter restarter scheduleren. Headless Chrome maler 671 skedulerte noter pa 1,4 s med ctx.state = "running".
+- **Musikk:** standard musicGain 0.22, Rhodes-attack 0.04 s / release 1.4 s gjennom lowpass 1 100 Hz, kontrabass lowpass 320 Hz, borste-tick highpass 6 500 Hz (16 ms, gain 0.024). To kanaler + OFF, Smart Ducking -10 dB.
+- **Kontroller:** Music (kanal + volum), Casino SFX (av/på + volum) og Mute All i 2D-modalen og pa VR-wristboard, alt lagret i localStorage.
+- **Verifisert:** 275/275 deterministiske tester, browser-QA ok med 242 VR draw calls, 44/44 SFX uten feil, 0 konsollfeil.

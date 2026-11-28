@@ -335,6 +335,12 @@ const checks = await evaluate(`(async () => {
   audio.setMusicChannel('lounge');
   out.audioChannel = audio.getSettings().musicChannel;
   audio.setMusicChannel('jazz');
+  audio.unlock();
+  await new Promise((r) => setTimeout(r, 1400));
+  out.audioCtxState = audio.ctx ? audio.ctx.state : 'none';
+  out.audioNotesScheduled = audio.getScheduledNoteCount();
+  out.audioMusicPlaying = audio.isMusicPlaying();
+  audio.setMusicChannel('jazz');
 
   // --- 7. economy invariants
   out.chips = economy.state.chips;
@@ -373,7 +379,9 @@ report.ok =
   checks.lockHologramsLeft === 0 &&
   checks.audioErrors.length === 0 &&
   checks.audioSfxCount >= 30 &&
-  checks.audioChannel === 'lounge';
+  checks.audioChannel === 'lounge' &&
+  checks.audioNotesScheduled > 0 &&
+  (checks.audioCtxState === 'running' || checks.audioCtxState === 'suspended');
 
 console.log(JSON.stringify(report, null, 2));
 
