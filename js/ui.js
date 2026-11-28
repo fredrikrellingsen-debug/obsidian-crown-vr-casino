@@ -49,6 +49,19 @@ export class CasinoUI {
       this.showToast(t(this.economy.state.lang, 'vipUnlockedToast', { name }), 'vip');
     });
 
+    // Owner promo: unlock every machine and refresh every surface immediately,
+    // no page reload. The 3D padlocks shatter through cabinetBuilder.unlockAll().
+    const handleUnlockAll = () => {
+      if (this.cabinetBuilder && typeof this.cabinetBuilder.unlockAll === 'function') {
+        this.cabinetBuilder.unlockAll();
+      }
+      this.refreshHUD();
+      this.renderVRWristBoard();
+      if (this.activeModal) this._rerenderOpenModal();
+    };
+    this.economy.onAllUnlockedChange(handleUnlockAll);
+    if (this.economy.state.allUnlocked) handleUnlockAll();
+
     this.economy.onReferralRewardCallback = () => {
       this.audio.playWinFanfare('MEGA');
       this.showToast(t(this.economy.state.lang, 'referralSuccessToast'), 'gold');
@@ -876,7 +889,12 @@ export class CasinoUI {
             this.engine.playerRig.position.x, 2.2,
             this.engine.playerRig.position.z - 1.2, 0, 180
           );
-          this.showToast(t(lang, 'promoSuccessToast', { chips: formatChips(promo.chipsGranted, lang) }), 'vip');
+          const key = promo.allUnlocked ? 'promoUnlockToast' : 'promoSuccessToast';
+          this.showToast(t(lang, key, { chips: formatChips(promo.chipsGranted, lang) }), 'vip');
+          if (promo.allUnlocked) {
+            this.refreshHUD();
+            this.renderVRWristBoard();
+          }
           this.openReferralModal();
           return;
         }

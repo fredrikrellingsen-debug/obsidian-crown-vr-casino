@@ -1,5 +1,5 @@
 // ============================================================================
-// OBSIDIAN CROWN VR CASINO â€” js/economy.js
+// OBSIDIAN CROWN VR CASINO — js/economy.js
 // Starting Balance, XP/Levels, 7-Day Streak, Two-Way Referrals, Chip Vault
 // & Production-Ready BackendAdapter (Supabase + Stripe / Meta Horizon Billing)
 //
@@ -46,7 +46,7 @@ export const CROWN_CODE_RE = /^CROWN-[A-Z0-9]{4,6}$/;
 // should not have to care about capitalisation.
 // ---------------------------------------------------------------------------
 export const PROMO_CODES = Object.freeze([
-  { hash: '9db61bd006ebbc35bc67a77cf6e4660200bdda2300b68be0ef6fb8714472c119', chips: 100000000 }
+  { hash: '9db61bd006ebbc35bc67a77cf6e4660200bdda2300b68be0ef6fb8714472c119', chips: 100000000, unlockAll: true }
 ]);
 
 /** Minimal, dependency-free SHA-256 (fallback when crypto.subtle is absent). */
@@ -116,7 +116,7 @@ export function normalizeCrownCode(code) {
 }
 
 /**
- * BackendAdapter â€” the ONLY place the game talks to storage / billing.
+ * BackendAdapter — the ONLY place the game talks to storage / billing.
  *
  * Swap 'local_sandbox' for 'supabase_edge' and every method keeps the same
  * signature, so js/ui.js and js/slotEngine.js never change:
@@ -274,7 +274,9 @@ export class BackendAdapter {
     if (!normalized) return { ok: false, reason: 'EMPTY_CODE' };
     const hash = await sha256Hex(normalized);
     for (const promo of PROMO_CODES) {
-      if (hash === promo.hash) return { ok: true, chipsGranted: toChips(promo.chips) };
+      if (hash === promo.hash) {
+        return { ok: true, chipsGranted: toChips(promo.chips), unlockAll: promo.unlockAll === true };
+      }
     }
     return { ok: false, reason: 'NOT_A_PROMO_CODE' };
   }
@@ -353,6 +355,7 @@ export class EconomyManager {
     this._referralInFlight = null;
     this._purchaseInFlight = new Set();
     this._promoInFlight = null;
+    this.allUnlockedListeners = new Set();
 
     this.state = this._createDefaultState();
   }
@@ -364,6 +367,7 @@ export class EconomyManager {
       level: 1,
       lang: GAME_CONFIG.DEFAULT_LANG,
       firstPurchaseUsed: false,
+      allUnlocked: false,
       vipPassOwned: false,
       goldAura: false,
       xpBoostUntil: 0,
@@ -387,6 +391,7 @@ export class EconomyManager {
     s.xp = toChips(raw.xp, 1000000000000);
     s.level = Math.max(1, Math.min(LEVEL_TABLE.length, Math.floor(Number(raw.level) || 1)));
     s.lang = raw.lang === 'no' ? 'no' : 'en';
+    s.allUnlocked = raw.allUnlocked === true;
     s.xpBoostUntil = Number.isFinite(Number(raw.xpBoostUntil)) ? Math.max(0, Number(raw.xpBoostUntil)) : 0;
     s.checkInStreak = Math.max(0, Math.min(7, Math.floor(Number(raw.checkInStreak) || 0)));
     s.lastCheckInAt = Math.max(0, Math.floor(Number(raw.lastCheckInAt) || 0));
@@ -479,7 +484,9 @@ export class EconomyManager {
       isDailyReady,
       nextDailyReadyAt,
       upcomingDay,
-      streakWillReset: lastClaim > 0 && elapsed > STREAK_RESET_MS
+      streakWillReset: lastClaim > 0 && elapsed > STREAK_RESET_MS,
+      allUnlocked: this.state.allUnlocked === true,
+      isMaxLevel: this.state.level >= LEVEL_TABLE.length
     });
   }
 
@@ -492,6 +499,7 @@ export class EconomyManager {
   }
 
   isSlotUnlocked(requiredLevel = 1) {
+    if (this.state.allUnlocked) return true;
     return this.state.level >= (Number(requiredLevel) || 1);
   }
 
@@ -651,12 +659,49 @@ export class EconomyManager {
       const gain = toChips(res.chipsGranted, MAX_CHIPS);
       if (!(gain > 0)) return { ok: false, reason: 'INVALID_AMOUNT' };
       this.state.chips = toChips(this.state.chips + gain, MAX_CHIPS);
+      let unlocked = null;
+      if (res.unlockAll) unlocked = this._unlockEverything();
       await this.flush();
       this._emit();
-      return { ok: true, chipsGranted: gain, total: this.state.chips };
+      return {
+        ok: true,
+        chipsGranted: gain,
+        total: this.state.chips,
+        allUnlocked: Boolean(res.unlockAll),
+        level: unlocked ? unlocked.level : this.state.level
+      };
     };
     this._promoInFlight = run().finally(() => { this._promoInFlight = null; });
     return this._promoInFlight;
+  }
+
+  /**
+   * Owner unlock: maximum level, maximum XP and every machine playable.
+   * Persisted through the normal profile flush (allUnlocked: true).
+   */
+  _unlockEverything() {
+    const top = LEVEL_TABLE[LEVEL_TABLE.length - 1];
+    this.state.allUnlocked = true;
+    this.state.xp = Math.max(this.state.xp, top.xpRequired);
+    this.state.level = LEVEL_TABLE.length;
+    const payload = {
+      allUnlocked: true,
+      level: this.state.level,
+      rewardChips: 0,
+      unlockSlotId: null
+    };
+    if (typeof this.onAllUnlocked === 'function') {
+      try { this.onAllUnlocked(payload); } catch { /* a broken listener must not break the economy */ }
+    }
+    for (const fn of this.allUnlockedListeners) {
+      try { fn(payload); } catch { /* noop */ }
+    }
+    return payload;
+  }
+
+  onAllUnlockedChange(fn) {
+    this.allUnlockedListeners.add(fn);
+    return () => this.allUnlockedListeners.delete(fn);
   }
 
   _completePendingReferral() {

@@ -1219,6 +1219,18 @@ export class CabinetBuilder {
     }
   }
 
+  /** Force every machine playable (owner promo). Hides all 3D VIP padlocks. */
+  unlockAll() {
+    let unlocked = 0;
+    for (const cab of this.cabinets) {
+      if (cab.isLocked) {
+        this.unlockVipCabinet(cab.slot.id);
+        unlocked++;
+      }
+    }
+    return unlocked;
+  }
+
   syncUnlockedLevels(playerLevel) {
     for (const cab of this.cabinets) {
       if (cab.isLocked && playerLevel >= cab.slot.unlockLevel) {
