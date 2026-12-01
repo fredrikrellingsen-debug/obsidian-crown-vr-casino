@@ -461,11 +461,15 @@ export class SlotEngineManager {
       this._notifyUI();
       return;
     }
+    const prevMachine = this.activeMachine;
     const m = this.getMachineByCabinet(cab);
     this.activeMachine = m;
     if (m) {
       m.seatAmbientTimer = 1.6;
       this.audio.setMachineProfile(m.slot);
+      if (prevMachine !== m && typeof this.audio.playMachineSelect === 'function') {
+        this.audio.playMachineSelect(m.slot);
+      }
       this.audio.setBonusMusicMode?.(Boolean(m.inBonusSession && m.freeSpinsLeft > 0), m.archetype);
     }
     this._notifyUI();
@@ -664,6 +668,7 @@ export class SlotEngineManager {
       this.economy.awardSpinXp(cost);
     }
 
+    if (!cab || this.activeMachine === m) this.audio.setMachineProfile(m.slot);
     this.cabinetBuilder.triggerButtonPress?.(m.cab, opts.viaLever ? 'lever' : 'spin');
     if (opts.viaLever) {
       this.cabinetBuilder.triggerLeverPull(m.cab);
@@ -799,6 +804,7 @@ export class SlotEngineManager {
     if (!out) { this._setPhase(m, 'IDLE'); return; }
     this._setPhase(m, 'EVALUATING');
     const slot = m.slot;
+    if (this.activeMachine === m) this.audio.setMachineProfile(slot);
     const baseBet = this.getBaseBet(m);
     const lang = this.economy.state.lang;
     const activeCols = (slot.hasLockedSixthReel && !m.sixthReelUnlocked) ? m.cols - 1 : m.cols;
@@ -858,8 +864,8 @@ export class SlotEngineManager {
       if (typeof this.audio.playFuseSizzle === 'function') {
         this.audio.playFuseSizzle(0.34);
       } else {
-        if (typeof this.audio.playFuseSizzle === 'function') this.audio.playFuseSizzle(0.3);
-      this.audio.playDetonatorExplosion();
+        m._detonatorBlastPlayed = true;
+        this.audio.playDetonatorExplosion();
         this.engine.triggerScreenShake(0.032);
       }
     }

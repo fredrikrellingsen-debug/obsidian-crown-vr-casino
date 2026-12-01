@@ -1,25 +1,286 @@
 // ============================================================================
 // OBSIDIAN CROWN VR CASINO - js/audio.js
-// AAA synthetic WebAudio engine.
+// AAA synthetic WebAudio engine: 2-operator FM synthesis, WaveShaper warmth,
+// BiquadFilter shaping, DynamicsCompressor + Convolver room, zero external media.
 //
-// DESIGN RULES (enforced by scripts/test_deterministic.mjs):
-//   * NO continuous noise / drone / static anywhere. Noise is only ever used
-//     as a short (<130 ms) gated burst inside a percussive SFX. Nothing loops.
-//   * Every voice is layered: sub punch + transient texture + harmonic body,
-//     with click-free linear/exponential envelopes and a filtered tail.
+// DESIGN INVARIANTS:
+//   * Pure OscillatorNode ('sine' / 'triangle') & 2-operator FM synthesis only.
+//   * Every voice is layered with click-free envelopes and filtered tails.
 //   * Master bus: musicGain / sfxGain / ambienceGain -> compressor -> master,
-//     plus a generated convolution room + stereo delay (wet ~17 %) so nothing
-//     sounds dry, sharp or cheap.
-//   * Music: two warm lounge channels (92 BPM jazz, 110 BPM deep lounge) with
-//     a bonus-mode pattern and -10 dB smart ducking under fanfares.
-//   * Ambience: a single discrete casino moment every 7-15 s, quiet, panned.
+//     plus a generated convolution room + stereo delay (wet ~17 %).
+//   * Music: dual Vegas channels (96 BPM Velvet Jazz, 114 BPM Deep VIP Lounge)
+//     with adaptive bonus transposition and -10 dB ducking under fanfares.
+//   * 20 bespoke machine acoustic profiles (MACHINE_PROFILES) wired into core SFX.
 // ============================================================================
 
 const STORAGE_KEY = 'obsidian_crown_audio_v1';
-const MUSIC_DEFAULT = 0.22;
+const MUSIC_DEFAULT = 0.5;
 const SFX_DEFAULT = 0.8;
 
 const midi = (n) => 440 * Math.pow(2, (n - 69) / 12);
+
+export const MACHINE_PROFILES = Object.freeze({
+  'cellblock-99-lockdown': Object.freeze({
+    id: 'cellblock-99-lockdown',
+    rootMidi: 48,
+    scale: Object.freeze([0, 3, 5, 6, 7, 10]),
+    timbre: 'prison_iron',
+    reelBaseHz: 112,
+    reelDrop: 0.36,
+    clickHz: 2900,
+    fmRatio: 2.73,
+    fmIndex: 190,
+    filterFreq: 2400,
+    drive: true
+  }),
+  'blast-shaft-666': Object.freeze({
+    id: 'blast-shaft-666',
+    rootMidi: 50,
+    scale: Object.freeze([0, 1, 5, 7, 8, 10]),
+    timbre: 'mine_anvil',
+    reelBaseHz: 96,
+    reelDrop: 0.32,
+    clickHz: 2150,
+    fmRatio: 3.14,
+    fmIndex: 220,
+    filterFreq: 1900,
+    drive: true
+  }),
+  'codex-sun-king': Object.freeze({
+    id: 'codex-sun-king',
+    rootMidi: 50,
+    scale: Object.freeze([0, 1, 4, 5, 7, 8, 10]),
+    timbre: 'egypt_temple',
+    reelBaseHz: 132,
+    reelDrop: 0.52,
+    clickHz: 1650,
+    fmRatio: 1.5,
+    fmIndex: 75,
+    filterFreq: 3100,
+    drive: false
+  }),
+  'aether-spire': Object.freeze({
+    id: 'aether-spire',
+    rootMidi: 55,
+    scale: Object.freeze([0, 2, 4, 6, 7, 9, 11]),
+    timbre: 'sky_crystal',
+    reelBaseHz: 245,
+    reelDrop: 0.78,
+    clickHz: 4400,
+    fmRatio: 3.0,
+    fmIndex: 110,
+    filterFreq: 6200,
+    drive: false
+  }),
+  'iron-spur-no-mercy': Object.freeze({
+    id: 'iron-spur-no-mercy',
+    rootMidi: 45,
+    scale: Object.freeze([0, 2, 3, 7, 8, 10]),
+    timbre: 'western_spur',
+    reelBaseHz: 124,
+    reelDrop: 0.42,
+    clickHz: 3300,
+    fmRatio: 2.5,
+    fmIndex: 160,
+    filterFreq: 2800,
+    drive: true
+  }),
+  'anarchy-alley': Object.freeze({
+    id: 'anarchy-alley',
+    rootMidi: 51,
+    scale: Object.freeze([0, 3, 5, 7, 10]),
+    timbre: 'street_boom',
+    reelBaseHz: 104,
+    reelDrop: 0.34,
+    clickHz: 3800,
+    fmRatio: 2.0,
+    fmIndex: 240,
+    filterFreq: 3400,
+    drive: true
+  }),
+  'velvet-patisserie': Object.freeze({
+    id: 'velvet-patisserie',
+    rootMidi: 54,
+    scale: Object.freeze([0, 2, 4, 7, 9]),
+    timbre: 'candy_marimba',
+    reelBaseHz: 280,
+    reelDrop: 0.85,
+    clickHz: 3600,
+    fmRatio: 4.0,
+    fmIndex: 55,
+    filterFreq: 5400,
+    drive: false
+  }),
+  'chroma-flux': Object.freeze({
+    id: 'chroma-flux',
+    rootMidi: 53,
+    scale: Object.freeze([0, 2, 4, 7, 9, 11]),
+    timbre: 'synth_prism',
+    reelBaseHz: 185,
+    reelDrop: 0.48,
+    clickHz: 4100,
+    fmRatio: 2.0,
+    fmIndex: 145,
+    filterFreq: 4800,
+    drive: false
+  }),
+  'fjord-trawler': Object.freeze({
+    id: 'fjord-trawler',
+    rootMidi: 52,
+    scale: Object.freeze([0, 2, 3, 5, 7, 9, 10]),
+    timbre: 'nordic_sea',
+    reelBaseHz: 138,
+    reelDrop: 0.56,
+    clickHz: 2100,
+    fmRatio: 1.5,
+    fmIndex: 65,
+    filterFreq: 2700,
+    drive: false
+  }),
+  'jade-ziggurat': Object.freeze({
+    id: 'jade-ziggurat',
+    rootMidi: 53,
+    scale: Object.freeze([0, 2, 5, 7, 10]),
+    timbre: 'jade_stone',
+    reelBaseHz: 168,
+    reelDrop: 0.62,
+    clickHz: 2450,
+    fmRatio: 2.42,
+    fmIndex: 90,
+    filterFreq: 3200,
+    drive: false
+  }),
+  'frostfang-ridge': Object.freeze({
+    id: 'frostfang-ridge',
+    rootMidi: 56,
+    scale: Object.freeze([0, 2, 3, 7, 8, 11]),
+    timbre: 'arctic_ice',
+    reelBaseHz: 220,
+    reelDrop: 0.72,
+    clickHz: 5100,
+    fmRatio: 3.51,
+    fmIndex: 130,
+    filterFreq: 6800,
+    drive: false
+  }),
+  'red-mesa-stampede': Object.freeze({
+    id: 'red-mesa-stampede',
+    rootMidi: 43,
+    scale: Object.freeze([0, 2, 4, 7, 9, 10]),
+    timbre: 'canyon_tom',
+    reelBaseHz: 92,
+    reelDrop: 0.44,
+    clickHz: 1750,
+    fmRatio: 1.33,
+    fmIndex: 80,
+    filterFreq: 2200,
+    drive: false
+  }),
+  'ruby-777-heritage': Object.freeze({
+    id: 'ruby-777-heritage',
+    rootMidi: 58,
+    scale: Object.freeze([0, 4, 7, 9, 12]),
+    timbre: 'vintage_stepper',
+    reelBaseHz: 196,
+    reelDrop: 0.58,
+    clickHz: 3100,
+    fmRatio: 2.76,
+    fmIndex: 120,
+    filterFreq: 4500,
+    drive: false
+  }),
+  'sovereign-fortune-wheel': Object.freeze({
+    id: 'sovereign-fortune-wheel',
+    rootMidi: 57,
+    scale: Object.freeze([0, 2, 4, 6, 7, 9, 11]),
+    timbre: 'royal_wheel',
+    reelBaseHz: 156,
+    reelDrop: 0.54,
+    clickHz: 2950,
+    fmRatio: 2.0,
+    fmIndex: 95,
+    filterFreq: 4200,
+    drive: false
+  }),
+  'neon-syndicate': Object.freeze({
+    id: 'neon-syndicate',
+    rootMidi: 49,
+    scale: Object.freeze([0, 3, 5, 7, 10, 11]),
+    timbre: 'cyber_fm',
+    reelBaseHz: 146,
+    reelDrop: 0.38,
+    clickHz: 4600,
+    fmRatio: 1.41,
+    fmIndex: 260,
+    filterFreq: 5200,
+    drive: true
+  }),
+  'ward-13-blackout': Object.freeze({
+    id: 'ward-13-blackout',
+    rootMidi: 47,
+    scale: Object.freeze([0, 1, 3, 6, 7, 9]),
+    timbre: 'voltage_arc',
+    reelBaseHz: 118,
+    reelDrop: 0.35,
+    clickHz: 5400,
+    fmRatio: 3.33,
+    fmIndex: 210,
+    filterFreq: 5600,
+    drive: true
+  }),
+  'depth-charge': Object.freeze({
+    id: 'depth-charge',
+    rootMidi: 46,
+    scale: Object.freeze([0, 2, 3, 7, 8]),
+    timbre: 'sub_hull',
+    reelBaseHz: 86,
+    reelDrop: 0.40,
+    clickHz: 1480,
+    fmRatio: 2.12,
+    fmIndex: 150,
+    filterFreq: 1850,
+    drive: true
+  }),
+  'wasteland-hoarder': Object.freeze({
+    id: 'wasteland-hoarder',
+    rootMidi: 44,
+    scale: Object.freeze([0, 3, 5, 6, 10]),
+    timbre: 'scrap_saw',
+    reelBaseHz: 108,
+    reelDrop: 0.33,
+    clickHz: 3550,
+    fmRatio: 2.89,
+    fmIndex: 250,
+    filterFreq: 3100,
+    drive: true
+  }),
+  'dustwood-gallows': Object.freeze({
+    id: 'dustwood-gallows',
+    rootMidi: 40,
+    scale: Object.freeze([0, 2, 3, 7, 8, 11]),
+    timbre: 'gallows_bell',
+    reelBaseHz: 82,
+    reelDrop: 0.38,
+    clickHz: 1950,
+    fmRatio: 2.36,
+    fmIndex: 175,
+    filterFreq: 2300,
+    drive: true
+  }),
+  'obsidian-crown-penthouse': Object.freeze({
+    id: 'obsidian-crown-penthouse',
+    rootMidi: 60,
+    scale: Object.freeze([0, 2, 4, 7, 9, 11, 14]),
+    timbre: 'imperial_crown',
+    reelBaseHz: 174,
+    reelDrop: 0.60,
+    clickHz: 3900,
+    fmRatio: 3.0,
+    fmIndex: 85,
+    filterFreq: 5800,
+    drive: false
+  })
+});
 
 export class CasinoAudio {
   constructor() {
@@ -41,7 +302,7 @@ export class CasinoAudio {
     this.musicVolume = MUSIC_DEFAULT;
     this.sfxVolume = SFX_DEFAULT;
 
-    this._noise_UNUSED = null;
+    this._warmCurve = null;
     this._musicTimer = null;
     this._nextStepTime = 0;
     this._step = 0;
@@ -51,7 +312,8 @@ export class CasinoAudio {
     this._duckUntil = 0;
     this._lastWinTickAt = 0;
     this._winTickIndex = 0;
-    this.activeProfile = { wave: 'triangle', pitchMult: 1, filterFreq: 1400 };
+    this._notesScheduled = 0;
+    this.activeProfile = MACHINE_PROFILES['obsidian-crown-penthouse'];
 
     this._loadSettings();
   }
@@ -66,7 +328,12 @@ export class CasinoAudio {
         this.musicChannel = s.musicChannel;
       }
       if (Number.isFinite(Number(s.musicVolume))) {
-        this.musicVolume = Math.max(0, Math.min(1, Number(s.musicVolume)));
+        const vol = Math.max(0, Math.min(1, Number(s.musicVolume)));
+        if (s.schema !== 2 && (Math.abs(vol - 0.22) < 0.03 || Math.abs(vol - 0.2) < 0.03)) {
+          this.musicVolume = MUSIC_DEFAULT;
+        } else {
+          this.musicVolume = vol;
+        }
       }
       if (Number.isFinite(Number(s.sfxVolume))) {
         this.sfxVolume = Math.max(0, Math.min(1, Number(s.sfxVolume)));
@@ -78,6 +345,7 @@ export class CasinoAudio {
   _saveSettings() {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify({
+        schema: 2,
         musicChannel: this.musicChannel,
         musicVolume: this.musicVolume,
         sfxVolume: this.sfxVolume,
@@ -147,7 +415,12 @@ export class CasinoAudio {
   // -------------------------------------------------------------- master bus
   unlock() {
     if (this.ctx) {
-      if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
+      if (this.ctx.state === 'suspended') {
+        this.ctx.resume().then(() => {
+          this._applyMusicLevel(0.04);
+          this._restartMusic();
+        }).catch(() => {});
+      }
       return;
     }
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
@@ -159,6 +432,8 @@ export class CasinoAudio {
       return;
     }
     const ctx = this.ctx;
+
+    this._warmCurve = this._makeWarmCurve(2.6);
 
     this.master = ctx.createGain();
     this.master.gain.value = 0.9;
@@ -195,7 +470,7 @@ export class CasinoAudio {
     this.musicGain = ctx.createGain();
     this.sfxGain = ctx.createGain();
     this.ambienceGain = ctx.createGain();
-    this.musicGain.gain.value = 0;
+    this.musicGain.gain.value = (this.muted || this.musicChannel === 'off') ? 0 : this.musicVolume;
     this.sfxGain.gain.value = this.muted ? 0 : this.sfxVolume;
     this.ambienceGain.gain.value = this.muted ? 0 : 0.55;
 
@@ -215,14 +490,37 @@ export class CasinoAudio {
 
     this._notesScheduled = 0;
     ctx.onstatechange = () => {
-      if (ctx.state === 'running' && this.musicChannel !== 'off' && !this.muted) this._restartMusic();
+      if (ctx.state === 'running' && this.musicChannel !== 'off' && !this.muted) {
+        this._applyMusicLevel(0.04);
+        this._restartMusic();
+      }
     };
     this.unlocked = true;
+
+    if (ctx.state === 'suspended') {
+      ctx.resume().then(() => {
+        this._applyMusicLevel(0.04);
+        this._restartMusic();
+      }).catch(() => {});
+    }
+
     this._restartMusic();
     this._scheduleAmbience(4200);
   }
 
-  /** Short exponential-decay stereo impulse response (no file, no noise loop). */
+  /** Precomputed warm soft-clipping transfer curve for WaveShaperNode. */
+  _makeWarmCurve(drive = 2.6) {
+    const n = 1024;
+    const curve = new Float32Array(n);
+    const norm = Math.tanh(drive);
+    for (let i = 0; i < n; i++) {
+      const x = (i * 2) / (n - 1) - 1;
+      curve[i] = Math.tanh(x * drive) / norm;
+    }
+    return curve;
+  }
+
+  /** Short exponential-decay stereo impulse response (no external file). */
   _makeImpulse(seconds = 1.6) {
     const rate = this.ctx.sampleRate;
     const len = Math.max(1, Math.floor(rate * seconds));
@@ -248,10 +546,10 @@ export class CasinoAudio {
   _voice(opts) {
     if (!this.ctx || this.muted) return null;
     const ctx = this.ctx;
-    const t0 = opts.at !== undefined ? opts.at : ctx.currentTime;
+    const t0 = Math.max(ctx.currentTime, opts.at !== undefined ? opts.at : ctx.currentTime);
     const dur = Math.max(0.02, opts.dur || 0.2);
     const osc = ctx.createOscillator();
-    osc.type = opts.type || 'sine';
+    osc.type = opts.type === 'triangle' ? 'triangle' : 'sine';
     const f0 = Math.max(20, opts.freq || 440);
     const f1 = opts.freqEnd ? Math.max(20, opts.freqEnd) : f0;
     osc.frequency.setValueAtTime(f0, t0);
@@ -282,20 +580,131 @@ export class CasinoAudio {
       gain.connect(panner);
       out = panner;
     }
-    osc.connect(filter);
+
+    let ws = null;
+    if (opts.shaper && this._warmCurve) {
+      ws = ctx.createWaveShaper();
+      ws.curve = this._warmCurve;
+      ws.oversample = '2x';
+      osc.connect(ws);
+      ws.connect(filter);
+    } else {
+      osc.connect(filter);
+    }
     filter.connect(gain);
     out.connect(opts.bus || this.sfxGain);
     osc.start(t0);
     osc.stop(t0 + dur + 0.02);
     this._notesScheduled = (this._notesScheduled || 0) + 1;
     osc.onended = () => {
-      try { osc.disconnect(); filter.disconnect(); gain.disconnect(); if (panner) panner.disconnect(); } catch { /* noop */ }
+      try {
+        osc.disconnect();
+        if (ws) ws.disconnect();
+        filter.disconnect();
+        gain.disconnect();
+        if (panner) panner.disconnect();
+      } catch { /* noop */ }
     };
     return osc;
   }
 
   /**
-   * Percussive transient made from TONES ONLY - no buffer source, no noise.
+   * 2-operator FM voice using pure 'sine' / 'triangle' oscillators + optional WaveShaper warmth.
+   */
+  _fmVoice(opts = {}) {
+    if (!this.ctx || this.muted) return null;
+    const ctx = this.ctx;
+    const t0 = Math.max(ctx.currentTime, opts.at !== undefined ? opts.at : ctx.currentTime);
+    const dur = Math.max(0.02, opts.dur || 0.25);
+
+    const f0 = Math.max(20, opts.freq || 440);
+    const f1 = opts.freqEnd ? Math.max(20, opts.freqEnd) : f0;
+    const ratio = Math.max(0.25, opts.modRatio !== undefined ? opts.modRatio : 1.0);
+    const modIdx = Math.max(0.01, opts.modIndex !== undefined ? opts.modIndex : 40);
+    const modEnd = opts.modEnd !== undefined ? Math.max(0.01, opts.modEnd) : null;
+
+    const carrier = ctx.createOscillator();
+    carrier.type = opts.carrierType === 'triangle' ? 'triangle' : 'sine';
+    carrier.frequency.setValueAtTime(f0, t0);
+    if (f1 !== f0) {
+      carrier.frequency.exponentialRampToValueAtTime(f1, t0 + dur);
+    }
+
+    const modOsc = ctx.createOscillator();
+    modOsc.type = opts.modType === 'triangle' ? 'triangle' : 'sine';
+    modOsc.frequency.setValueAtTime(f0 * ratio, t0);
+    if (f1 !== f0) {
+      modOsc.frequency.exponentialRampToValueAtTime(f1 * ratio, t0 + dur);
+    }
+
+    const modGain = ctx.createGain();
+    modGain.gain.setValueAtTime(modIdx, t0);
+    if (modEnd !== null && modEnd !== modIdx) {
+      modGain.gain.exponentialRampToValueAtTime(modEnd, t0 + dur);
+    }
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = opts.filterType || 'lowpass';
+    filter.frequency.setValueAtTime(opts.filter || 3200, t0);
+    if (opts.filterEnd) {
+      filter.frequency.exponentialRampToValueAtTime(Math.max(60, opts.filterEnd), t0 + dur);
+    }
+    filter.Q.value = opts.q !== undefined ? opts.q : 0.7;
+
+    const gain = ctx.createGain();
+    const peak = Math.max(0.0001, opts.gain !== undefined ? opts.gain : 0.1);
+    const atk = Math.min(dur * 0.5, opts.attack !== undefined ? opts.attack : 0.008);
+    gain.gain.setValueAtTime(0.0001, t0);
+    gain.gain.linearRampToValueAtTime(peak, t0 + atk);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+
+    let out = gain;
+    let panner = null;
+    if (opts.pan !== undefined && ctx.createStereoPanner) {
+      panner = ctx.createStereoPanner();
+      panner.pan.value = Math.max(-1, Math.min(1, opts.pan));
+      gain.connect(panner);
+      out = panner;
+    }
+
+    modOsc.connect(modGain);
+    modGain.connect(carrier.frequency);
+
+    let ws = null;
+    if (opts.shaper && this._warmCurve) {
+      ws = ctx.createWaveShaper();
+      ws.curve = this._warmCurve;
+      ws.oversample = '2x';
+      carrier.connect(ws);
+      ws.connect(filter);
+    } else {
+      carrier.connect(filter);
+    }
+    filter.connect(gain);
+    out.connect(opts.bus || this.sfxGain);
+
+    carrier.start(t0);
+    modOsc.start(t0);
+    carrier.stop(t0 + dur + 0.025);
+    modOsc.stop(t0 + dur + 0.025);
+    this._notesScheduled = (this._notesScheduled || 0) + 1;
+
+    carrier.onended = () => {
+      try {
+        carrier.disconnect();
+        modOsc.disconnect();
+        modGain.disconnect();
+        if (ws) ws.disconnect();
+        filter.disconnect();
+        gain.disconnect();
+        if (panner) panner.disconnect();
+      } catch { /* noop */ }
+    };
+    return carrier;
+  }
+
+  /**
+   * Percussive transient made from tonal oscillators only.
    */
   _transient(opts = {}) {
     if (!this.ctx || this.muted) return;
@@ -304,37 +713,38 @@ export class CasinoAudio {
     const base = Math.max(200, Math.min(12000, opts.freq || 2600));
     const peak = Math.max(0.0001, opts.gain !== undefined ? opts.gain : 0.05);
     const ratio = opts.freqEnd ? Math.max(0.25, Math.min(1, opts.freqEnd / base)) : 0.94;
-    this._voice({ at: t0, type: 'sine', freq: base, freqEnd: base * ratio, dur, gain: peak, filterType: 'highpass', filter: 2000, attack: 0.001, pan: opts.pan });
-    this._voice({ at: t0, type: 'triangle', freq: base * 1.5, dur: dur * 0.7, gain: peak * 0.45, filterType: 'highpass', filter: 3500, attack: 0.001, pan: opts.pan });
+    const bus = opts.bus || this.sfxGain;
+    this._voice({ at: t0, type: 'sine', freq: base, freqEnd: base * ratio, dur, gain: peak, filterType: 'highpass', filter: 2000, q: opts.q, attack: 0.001, pan: opts.pan, bus });
+    this._voice({ at: t0, type: 'triangle', freq: base * 1.5, dur: dur * 0.7, gain: peak * 0.45, filterType: 'highpass', filter: 3500, attack: 0.001, pan: opts.pan, bus });
   }
 
   /** Sub punch: the weight under every mechanical hit. */
-  _sub(t0, f0, f1, dur, gain, pan) {
-    return this._voice({ at: t0, type: 'sine', freq: f0, freqEnd: f1, dur, gain, filter: 320, pan });
+  _sub(t0, f0, f1, dur, gain, pan, bus) {
+    return this._voice({ at: t0, type: 'sine', freq: f0, freqEnd: f1, dur, gain, filter: 320, pan, bus });
   }
 
-  /** Additive metallic bell (inharmonic partials, no raw square). */
-  _bell(t0, freq, dur = 0.9, gain = 0.09, pan) {
+  /** Additive metallic bell (inharmonic partials, pure sine). */
+  _bell(t0, freq, dur = 0.9, gain = 0.09, pan, bus) {
     const partials = [1, 2.01, 3.02, 4.19, 5.43];
     const amps = [1, 0.5, 0.32, 0.2, 0.12];
     for (let i = 0; i < partials.length; i++) {
       this._voice({
         at: t0, type: 'sine', freq: freq * partials[i], dur: dur * (1 - i * 0.13),
-        gain: gain * amps[i], filter: 7200, attack: 0.004, pan
+        gain: gain * amps[i], filter: 7200, attack: 0.004, pan, bus
       });
     }
   }
 
   /** Crystal coin clink: 2-3 kHz inharmonic partials, 25-40 ms. */
-  _coin(t0, base = 2380, gain = 0.055, pan) {
+  _coin(t0, base = 2380, gain = 0.055, pan, bus) {
     const partials = [1, 1.47, 2.09];
     for (let i = 0; i < partials.length; i++) {
       this._voice({
         at: t0 + i * 0.004, type: 'sine', freq: base * partials[i],
-        dur: 0.028 + i * 0.006, gain: gain * (1 - i * 0.28), filter: 9000, attack: 0.002, pan
+        dur: 0.028 + i * 0.006, gain: gain * (1 - i * 0.28), filter: 9000, attack: 0.002, pan, bus
       });
     }
-    this._transient({ at: t0, dur: 0.012, freq: base * 1.6, q: 2.2, gain: gain * 0.5, pan });
+    this._transient({ at: t0, dur: 0.012, freq: base * 1.6, q: 2.2, gain: gain * 0.5, pan, bus });
   }
 
   /** Duck the music ~10 dB under fanfares, then bring it back. */
@@ -350,17 +760,46 @@ export class CasinoAudio {
     g.setTargetAtTime(Math.max(0.0001, target), now + holdSec, 0.4);
   }
 
+  _profile() {
+    return this.activeProfile || MACHINE_PROFILES['obsidian-crown-penthouse'];
+  }
+
+  _scaleMidi(degree = 0, octaveOffset = 0) {
+    const p = this._profile();
+    const sc = p.scale && p.scale.length ? p.scale : [0, 2, 4, 7, 9];
+    const len = sc.length;
+    const idx = ((degree % len) + len) % len;
+    const oct = Math.floor(degree / len) + octaveOffset;
+    return p.rootMidi + sc[idx] + oct * 12;
+  }
+
   setMachineProfile(slot) {
     if (!slot) return;
-    if (slot.cabinetType === 'C') {
-      this.activeProfile = { wave: 'triangle', pitchMult: 1.18, filterFreq: 2100 };
-    } else if (slot.cabinetType === 'D') {
-      this.activeProfile = { wave: 'triangle', pitchMult: 0.86 + ((slot.index % 5) * 0.045), filterFreq: 950 };
-    } else if (slot.cabinetType === 'B') {
-      this.activeProfile = { wave: 'sine', pitchMult: 1.07 + ((slot.index % 4) * 0.05), filterFreq: 1900 };
-    } else {
-      this.activeProfile = { wave: 'triangle', pitchMult: 0.96 + ((slot.index % 4) * 0.04), filterFreq: 1400 };
+    if (slot.id && MACHINE_PROFILES[slot.id]) {
+      this.activeProfile = MACHINE_PROFILES[slot.id];
+      return;
     }
+    const idx = Number.isFinite(Number(slot.index)) ? Number(slot.index) : 0;
+    const cab = slot.cabinetType || 'A';
+    const scales = {
+      A: [0, 2, 4, 7, 9],
+      B: [0, 2, 3, 7, 9, 10],
+      C: [0, 2, 4, 6, 7, 9, 11],
+      D: [0, 3, 5, 6, 7, 10]
+    };
+    this.activeProfile = {
+      id: slot.id || `custom-${cab}-${idx}`,
+      rootMidi: 44 + (idx % 12),
+      scale: scales[cab] || scales.A,
+      timbre: `custom_${cab}`,
+      reelBaseHz: 96 + (idx % 8) * 18,
+      reelDrop: cab === 'C' ? 0.65 : cab === 'D' ? 0.35 : 0.48,
+      clickHz: 2000 + (idx % 6) * 420,
+      fmRatio: cab === 'D' ? 2.75 : cab === 'C' ? 3.0 : 2.0,
+      fmIndex: cab === 'D' ? 185 : 95,
+      filterFreq: cab === 'C' ? 4600 : cab === 'D' ? 2200 : 3200,
+      drive: cab === 'D'
+    };
   }
 
   // ------------------------------------------------------------------- music
@@ -368,7 +807,10 @@ export class CasinoAudio {
   startMusic() {
     this.unlock();
     if (this.ctx && this.ctx.state === 'suspended') {
-      this.ctx.resume().catch((err) => console.warn('[audio] resume failed:', err));
+      this.ctx.resume().then(() => {
+        this._applyMusicLevel(0.04);
+        this._restartMusic();
+      }).catch((err) => console.warn('[audio] resume failed:', err));
     }
     this._restartMusic();
     return this.isMusicPlaying();
@@ -392,20 +834,21 @@ export class CasinoAudio {
       this._musicTimer = null;
     }
     if (!this.ctx || this.musicChannel === 'off' || this.muted) {
-      this._applyMusicLevel(0.2);
+      this._applyMusicLevel(0.04);
       return;
     }
     this._step = 0;
-    this._nextStepTime = this.ctx.currentTime + 0.1;
-    this._musicTimer = setInterval(() => this._scheduleMusic(), 90);
-    this._applyMusicLevel(0.5);
+    this._nextStepTime = this.ctx.currentTime + 0.02;
+    this._applyMusicLevel(0.04);
+    this._scheduleMusic();
+    this._musicTimer = setInterval(() => this._scheduleMusic(), 80);
   }
 
   _scheduleMusic() {
     if (!this.ctx || this.musicChannel === 'off' || this.muted) return;
     if (this.ctx.state !== 'running') return;
     const jazz = this.musicChannel === 'jazz';
-    const bpm = this._bonusMode ? (jazz ? 104 : 124) : (jazz ? 92 : 110);
+    const bpm = this._bonusMode ? (jazz ? 110 : 128) : (jazz ? 96 : 114);
     const stepDur = 60 / bpm / 2; // eighth notes
     const horizon = this.ctx.currentTime + 0.3;
     let guard = 0;
@@ -416,62 +859,184 @@ export class CasinoAudio {
     }
   }
 
+  _getBonusTransposeShift(homeBassMidi = 38) {
+    if (!this._bonusMode) return 0;
+    const p = this._profile();
+    let target = Number.isFinite(p.rootMidi) ? p.rootMidi : homeBassMidi;
+    while (target < 36) target += 12;
+    while (target > 47) target -= 12;
+    return target - homeBassMidi;
+  }
+
+  _wrapBassMidi(note) {
+    let n = note;
+    while (n < 36) n += 12;
+    while (n > 47) n -= 12;
+    return n;
+  }
+
   _playMusicStep(step, t, dur) {
-    const bar = Math.floor(step / 8) % 4;
-    const inBar = step % 8;
-    const jazzChords = [
-      [50, 57, 60, 64, 67], // Dm9
-      [43, 53, 59, 62, 65], // G13
-      [48, 55, 59, 64, 67], // Cmaj9
-      [45, 52, 55, 61, 64]  // A7
-    ];
-    const loungeRoots = [38, 41, 43, 36];
     const bus = this.musicGain;
     if (!bus) return;
+    const bar = Math.floor(step / 8) % 8;
+    const inBar = step % 8;
+    const shift = this._getBonusTransposeShift(38);
 
     if (this.musicChannel === 'jazz') {
-      const chord = jazzChords[bar];
-      if (inBar === 0 || inBar === 4 || (this._bonusMode && inBar === 6)) {
-        const notes = this._bonusMode ? [chord[0], chord[2], chord[3]] : [chord[1], chord[2], chord[3], chord[4]];
-        for (let i = 0; i < notes.length; i++) {
-          this._voice({
-            at: t + i * 0.012, type: i === 0 ? 'sine' : 'triangle',
-            freq: midi(notes[i]), dur: (this._bonusMode ? 0.55 : 1.4) + i * 0.08,
-            gain: (this._bonusMode ? 0.05 : 0.045) / (1 + i * 0.25),
-            filter: 1100, filterEnd: 700, attack: 0.04, q: 0.6, bus
+      // 8-bar progression: Dm9 -> G13 -> Cmaj9 -> A7alt -> Fmaj9 -> Bm7b5 -> E7alt -> Am9
+      const jazzProgression = [
+        { bass: 38, notes: [50, 53, 57, 60, 64] }, // Dm9
+        { bass: 43, notes: [53, 57, 59, 64, 67] }, // G13
+        { bass: 36, notes: [52, 55, 59, 62, 67] }, // Cmaj9
+        { bass: 45, notes: [55, 58, 61, 65, 69] }, // A7alt
+        { bass: 41, notes: [53, 57, 60, 64, 67] }, // Fmaj9
+        { bass: 47, notes: [50, 53, 57, 59, 64] }, // Bm7b5
+        { bass: 40, notes: [50, 56, 60, 63, 67] }, // E7alt
+        { bass: 45, notes: [52, 55, 59, 60, 64] }  // Am9
+      ];
+      const cur = jazzProgression[bar];
+      const next = jazzProgression[(bar + 1) % 8];
+
+      // Warm FM Rhodes chords
+      if (inBar === 0 || inBar === 3 || (this._bonusMode && inBar === 6)) {
+        const chordDur = inBar === 0 ? dur * 2.9 : dur * 3.8;
+        const nList = this._bonusMode ? cur.notes.slice(0, 4) : cur.notes;
+        for (let i = 0; i < nList.length; i++) {
+          this._fmVoice({
+            at: t + i * 0.011,
+            freq: midi(nList[i] + shift),
+            modRatio: 1.0,
+            modIndex: 42,
+            modEnd: 7,
+            dur: chordDur + i * 0.05,
+            gain: 0.11 / (1 + i * 0.25),
+            attack: 0.014,
+            filter: 2400,
+            filterEnd: 1150,
+            q: 0.6,
+            pan: -0.28 + i * 0.14,
+            shaper: true,
+            bus
           });
         }
       }
-      if (inBar % 4 === 0) {
-        this._voice({ at: t, type: 'sine', freq: midi(chord[0] - 12), dur: 0.34, gain: 0.085, filter: 320, attack: 0.01, bus });
-      } else if (inBar === 2 || inBar === 6) {
-        this._voice({ at: t, type: 'sine', freq: midi(chord[0] - 5), dur: 0.22, gain: 0.05, filter: 300, attack: 0.012, bus });
-      }
-      if (inBar === 2 || inBar === 6) {
-        this._transient({ at: t, dur: 0.016, freq: 6800, q: 1.2, gain: 0.024, bus });
-      }
-      if (this._bonusMode && (inBar === 3 || inBar === 7)) {
-        this._voice({ at: t, type: 'triangle', freq: midi(chord[2] + 12), dur: 0.16, gain: 0.028, filter: 2400, bus });
-      }
-    } else {
-      const root = loungeRoots[bar];
+
+      // Walking upright acoustic bass (sub fundamental + 2nd-harmonic triangle pluck at 750 Hz)
       if (inBar % 2 === 0) {
+        let walkMidi = cur.bass;
+        if (inBar === 2) walkMidi = cur.bass + 4;
+        else if (inBar === 4) walkMidi = cur.bass + 7;
+        else if (inBar === 6) walkMidi = next.bass + (bar % 2 === 0 ? 1 : -1);
+        const bassNote = this._wrapBassMidi(walkMidi + shift);
+        const bf = midi(bassNote);
         this._voice({
-          at: t, type: 'sine', freq: midi(root - 12), dur: this._bonusMode ? 0.2 : 0.34,
-          gain: this._bonusMode ? 0.1 : 0.075, filter: 280, attack: 0.008, bus
+          at: t, type: 'sine', freq: bf, dur: dur * 1.75,
+          gain: 0.18, filter: 360, attack: 0.008, bus
+        });
+        this._voice({
+          at: t, type: 'triangle', freq: bf * 2, dur: dur * 0.9,
+          gain: 0.09, filter: 750, filterEnd: 340, attack: 0.004, bus
         });
       }
+
+      // Crisp swing ride/hi-hat metallic FM shimmer on beats 2 & 4 + swing 'and's
+      if (inBar === 2 || inBar === 6) {
+        this._fmVoice({
+          at: t, freq: 3900, modRatio: 2.73, modIndex: 420,
+          dur: 0.095, gain: 0.044, filterType: 'highpass', filter: 4500,
+          attack: 0.001, pan: 0.36, bus
+        });
+      } else if (inBar === 3 || inBar === 7) {
+        this._fmVoice({
+          at: t + dur * 0.18, freq: 4400, modRatio: 2.73, modIndex: 380,
+          dur: 0.048, gain: 0.026, filterType: 'highpass', filter: 5000,
+          attack: 0.001, pan: 0.38, bus
+        });
+      }
+
+      // Tasteful vibraphone melody fills on bars 2, 4, 6, 8 (1-indexed: bar 1, 3, 5, 7)
+      if (bar % 2 === 1 && (inBar === 1 || inBar === 3 || inBar === 5)) {
+        const fillIndex = (inBar - 1) / 2;
+        const fillNote = cur.notes[Math.min(cur.notes.length - 1, fillIndex + 2)] + 12 + shift;
+        this._fmVoice({
+          at: t + (inBar === 3 ? dur * 0.15 : 0),
+          freq: midi(fillNote),
+          modRatio: 4.0,
+          modIndex: 36,
+          modEnd: 5,
+          dur: 0.44,
+          gain: 0.052,
+          attack: 0.006,
+          filter: 3800,
+          filterEnd: 1600,
+          pan: -0.32 + fillIndex * 0.24,
+          bus
+        });
+      }
+    } else {
+      // Channel 'lounge' (Obsidian Deep VIP Lounge, 114 BPM / 128 BPM in bonus)
+      const loungeRoots = [38, 41, 43, 36, 38, 46, 43, 45];
+      const root = this._wrapBassMidi(loungeRoots[bar] + shift);
+
+      // Punchy four-on-the-floor deep house kick (135 -> 42 Hz sub punch)
+      if (inBar % 2 === 0) {
+        this._voice({
+          at: t, type: 'sine', freq: 135, freqEnd: 42, dur: 0.22,
+          gain: 0.22, filter: 260, attack: 0.002, bus
+        });
+        this._fmVoice({
+          at: t, freq: 880, freqEnd: 160, modRatio: 1.5, modIndex: 45,
+          dur: 0.028, gain: 0.045, filter: 1400, attack: 0.001, bus
+        });
+      }
+
+      // Syncopated FM sub-bass groove
+      if (inBar === 1 || inBar === 3 || inBar === 4 || inBar === 6 || inBar === 7) {
+        const bassPitch = (inBar === 3 || inBar === 7) ? root + 12 : root;
+        this._fmVoice({
+          at: t, freq: midi(bassPitch), modRatio: 2.0, modIndex: 68, modEnd: 12,
+          dur: dur * 1.15, gain: 0.17, attack: 0.005,
+          filter: 640, filterEnd: 240, shaper: true, bus
+        });
+      }
+
+      // Lush stereo minor-9th synth pads
       if (inBar === 0) {
-        const pad = [root + 12, root + 19, root + 24, root + 31];
+        const pad = [root + 12, root + 15, root + 19, root + 22, root + 26];
         for (let i = 0; i < pad.length; i++) {
-          this._voice({
-            at: t + i * 0.02, type: 'triangle', freq: midi(pad[i]), dur: 2.1,
-            gain: 0.022 / (1 + i * 0.3), filter: 900, filterEnd: 600, attack: 0.35, q: 0.5, bus
+          this._fmVoice({
+            at: t + i * 0.018, freq: midi(pad[i]),
+            modRatio: 1.0, modIndex: 28, modEnd: 8,
+            dur: dur * 7.4,
+            gain: 0.08 / (1 + i * 0.22),
+            attack: 0.16,
+            filter: 2200,
+            filterEnd: 950,
+            q: 0.55,
+            pan: i % 2 === 0 ? -0.45 : 0.45,
+            shaper: true,
+            bus
           });
         }
       }
-      if (inBar === 4) {
-        this._transient({ at: t, dur: 0.016, freq: 6500, q: 1.4, gain: 0.02, bus });
+
+      // Hypnotic arpeggiated crystalline top-line + subtle FM hi-hat tick
+      if (inBar % 2 === 1 || this._bonusMode) {
+        const arpOffsets = [24, 27, 31, 34, 38, 34, 31, 27];
+        const arpNote = root + arpOffsets[(step + bar) % arpOffsets.length];
+        this._fmVoice({
+          at: t, freq: midi(arpNote), modRatio: 3.0, modIndex: 54, modEnd: 8,
+          dur: dur * 0.88, gain: 0.048, attack: 0.004,
+          filter: 4400, filterEnd: 1800,
+          pan: step % 2 === 0 ? -0.34 : 0.34, bus
+        });
+      }
+      if (inBar % 2 === 1) {
+        this._fmVoice({
+          at: t, freq: 4700, modRatio: 2.83, modIndex: 360,
+          dur: 0.032, gain: 0.024, filterType: 'highpass', filter: 5200,
+          attack: 0.001, pan: 0.32, bus
+        });
       }
     }
   }
@@ -500,7 +1065,7 @@ export class CasinoAudio {
           this._voice({ at: t + 0.16, type: 'sine', freq: base * 1.25, dur: 0.42, gain: 0.022, filter: 4200, attack: 0.004, pan, bus: this.ambienceGain });
           this._voice({ at: t + 0.32, type: 'sine', freq: base * 1.5, dur: 0.36, gain: 0.016, filter: 4200, attack: 0.004, pan, bus: this.ambienceGain });
         } else {
-          this._coin(this.ctx.currentTime + 0.01, 2100, 0.02, pan);
+          this._coin(this.ctx.currentTime + 0.01, 2100, 0.02, pan, this.ambienceGain);
         }
       }
       this._scheduleAmbience();
@@ -522,74 +1087,195 @@ export class CasinoAudio {
     this._voice({ at: now, type: 'triangle', freq: 520 * pitch, freqEnd: 760 * pitch, dur: 0.05, gain: 0.045, filter: 3600, attack: 0.002 });
   }
 
-  /** Mechanical spin kick + a short airy reel spin-up. */
+  /** Signature 3-note welcome flourish announcing the seated machine's acoustic world. */
+  playMachineSelect(slot = null) {
+    if (slot) this.setMachineProfile(slot);
+    this.unlock();
+    if (!this.ctx || this.muted) return;
+    const now = this.ctx.currentTime;
+    const p = this._profile();
+    const len = p.scale.length;
+    const degrees = [0, Math.min(2, len - 1), len - 1];
+    this._sub(now, p.reelBaseHz, Math.max(36, p.reelBaseHz * p.reelDrop), 0.14, 0.16);
+    for (let i = 0; i < degrees.length; i++) {
+      const freq = midi(this._scaleMidi(degrees[i], 1));
+      this._fmVoice({
+        at: now + i * 0.065,
+        freq,
+        modRatio: p.fmRatio,
+        modIndex: p.fmIndex * 0.72,
+        modEnd: Math.max(4, p.fmIndex * 0.12),
+        dur: 0.36 + i * 0.08,
+        gain: 0.095 - i * 0.01,
+        attack: 0.006,
+        filter: p.filterFreq,
+        filterEnd: Math.max(450, p.filterFreq * 0.45),
+        pan: -0.22 + i * 0.22,
+        shaper: p.drive
+      });
+    }
+    this._transient({ at: now, dur: 0.018, freq: p.clickHz, q: 1.4, gain: 0.045 });
+  }
+
+  /** Profile-driven mechanical/tonal spin kick + spin-up character sweep. */
   playSpinStart() {
     this.unlock();
     if (!this.ctx || this.muted) return;
     const now = this.ctx.currentTime;
-    this._transient({ at: now, dur: 0.03, freq: 1500, q: 0.9, gain: 0.07 });
-    this._sub(now, 165, 62, 0.09, 0.16);
-    this._voice({ at: now + 0.02, type: 'triangle', freq: 240, freqEnd: 520, dur: 0.22, gain: 0.035, filter: 2400, attack: 0.02 });
-    this._transient({ at: now + 0.03, dur: 0.12, freq: 2400, freqEnd: 900, q: 0.6, gain: 0.03 });
+    const p = this._profile();
+    const dropTarget = Math.max(32, p.reelBaseHz * p.reelDrop);
+    this._transient({ at: now, dur: 0.026, freq: p.clickHz, q: 1.1, gain: 0.075 });
+    this._sub(now, p.reelBaseHz * 1.15, dropTarget, 0.1, 0.18);
+    this._fmVoice({
+      at: now + 0.015,
+      freq: p.reelBaseHz * 1.45,
+      freqEnd: p.reelBaseHz * 2.8,
+      modRatio: p.fmRatio,
+      modIndex: p.fmIndex * 0.85,
+      modEnd: Math.max(8, p.fmIndex * 0.2),
+      dur: 0.22,
+      gain: 0.085,
+      attack: 0.014,
+      filter: p.filterFreq,
+      filterEnd: Math.max(600, p.filterFreq * 0.55),
+      shaper: p.drive
+    });
+    this._fmVoice({
+      at: now + 0.04,
+      freq: midi(this._scaleMidi(0, 2)),
+      freqEnd: midi(this._scaleMidi(2, 2)),
+      modRatio: p.fmRatio,
+      modIndex: p.fmIndex * 0.45,
+      dur: 0.15,
+      gain: 0.04,
+      attack: 0.008,
+      filter: Math.min(8000, p.filterFreq * 1.3),
+      shaper: p.drive
+    });
   }
 
-  /** Rising gold gong for each scatter on the same spin (C5 -> E5 -> G5). */
+  /** Rising gong climbing the active machine's scale from rootMidi + 12. */
   playScatterGong(count = 1) {
     this.unlock();
     if (!this.ctx || this.muted) return;
     const now = this.ctx.currentTime;
-    const ladder = [72, 76, 79, 84];
+    const p = this._profile();
     const n = Math.max(1, Math.min(4, count));
     for (let i = 0; i < n; i++) {
-      this._bell(now + i * 0.09, midi(ladder[i]), 1.1 - i * 0.1, 0.07, -0.25 + i * 0.17);
+      const f = midi(this._scaleMidi(i, 1));
+      const pan = -0.25 + i * 0.17;
+      this._fmVoice({
+        at: now + i * 0.09,
+        freq: f,
+        modRatio: p.fmRatio,
+        modIndex: p.fmIndex * 0.75,
+        modEnd: Math.max(6, p.fmIndex * 0.15),
+        dur: 0.95 - i * 0.08,
+        gain: 0.085,
+        attack: 0.004,
+        filter: Math.min(9000, p.filterFreq * 1.4),
+        pan,
+        shaper: p.drive
+      });
+      this._bell(now + i * 0.09, f, 0.95 - i * 0.1, 0.045, pan);
     }
-    this._voice({ at: now, type: 'sine', freq: midi(60), dur: 0.5, gain: 0.05, filter: 900, attack: 0.01 });
+    this._voice({ at: now, type: 'sine', freq: midi(p.rootMidi), dur: 0.5, gain: 0.06, filter: 900, attack: 0.01 });
   }
 
   playLeverPull() {
     this.unlock();
     if (!this.ctx || this.muted) return;
     const now = this.ctx.currentTime;
+    const p = this._profile();
     for (let i = 0; i < 6; i++) {
       const t = now + i * 0.034;
-      this._transient({ at: t, dur: 0.012, freq: 2100 + i * 180, q: 1.8, gain: 0.05 - i * 0.004 });
-      this._sub(t, 170 + i * 12, 90, 0.03, 0.05);
+      this._transient({ at: t, dur: 0.012, freq: p.clickHz * 0.8 + i * 180, q: 1.8, gain: 0.05 - i * 0.004 });
+      this._sub(t, p.reelBaseHz + i * 12, Math.max(45, p.reelBaseHz * 0.55), 0.03, 0.055);
     }
     this._transient({ at: now, dur: 0.12, freq: 900, freqEnd: 300, q: 0.7, gain: 0.035 });
-    this._sub(now + 0.22, 220, 60, 0.16, 0.11);
+    this._sub(now + 0.22, p.reelBaseHz * 1.4, Math.max(36, p.reelBaseHz * p.reelDrop), 0.16, 0.12);
   }
 
   playReelStop(reelIndex = 0, hasScatter = false, isBlackLabel = false) {
     this.unlock();
     if (!this.ctx || this.muted) return;
     const now = this.ctx.currentTime;
-    const lift = 1 + Math.min(5, reelIndex) * 0.035;
-    // heavy mechanical THUNK: 140 Hz -> 45 Hz in ~65 ms
-    this._sub(now, 140 * lift, 45, 0.065, 0.24);
-    this._voice({ at: now, type: 'triangle', freq: 120 * lift, freqEnd: 52, dur: 0.075, gain: 0.09, filter: 900, attack: 0.001 });
-    this._transient({ at: now, dur: 0.028, freq: 1700 * lift, q: 0.9, gain: isBlackLabel ? 0.09 : 0.06 });
-    this._transient({ at: now + 0.006, dur: 0.05, freq: 480, q: 0.6, gain: 0.035 });
-    if (hasScatter) this._bell(now + 0.01, midi(84 + reelIndex), 0.7, 0.05);
+    const p = this._profile();
+    const semi = p.scale[reelIndex % p.scale.length];
+    const pitchFactor = Math.pow(2, semi / 12);
+    const baseHz = p.reelBaseHz * pitchFactor;
+    const dropHz = Math.max(32, p.reelBaseHz * p.reelDrop * pitchFactor);
+
+    this._sub(now, baseHz, dropHz, 0.072, 0.24);
+    this._fmVoice({
+      at: now,
+      freq: baseHz * 1.15,
+      freqEnd: dropHz,
+      modRatio: p.fmRatio,
+      modIndex: p.fmIndex,
+      modEnd: Math.max(8, p.fmIndex * 0.2),
+      dur: 0.088,
+      gain: 0.105,
+      attack: 0.002,
+      filter: p.filterFreq,
+      filterEnd: Math.max(240, p.filterFreq * 0.35),
+      shaper: p.drive
+    });
+    this._transient({
+      at: now, dur: 0.026,
+      freq: p.clickHz * (0.94 + semi / 24),
+      q: 1.0,
+      gain: isBlackLabel ? 0.095 : 0.065
+    });
+    this._transient({ at: now + 0.006, dur: 0.045, freq: 480 * pitchFactor, q: 0.6, gain: 0.035 });
+
+    if (hasScatter) {
+      const bellMidi = p.rootMidi + 24 + semi;
+      this._bell(now + 0.01, midi(bellMidi), 0.72, 0.055);
+      this._fmVoice({
+        at: now + 0.01,
+        freq: midi(bellMidi),
+        modRatio: p.fmRatio,
+        modIndex: p.fmIndex * 0.55,
+        modEnd: 6,
+        dur: 0.45,
+        gain: 0.045,
+        attack: 0.003,
+        filter: Math.min(9000, p.filterFreq * 1.35)
+      });
+    }
   }
 
   playSlamStop() {
     this.unlock();
     if (!this.ctx || this.muted) return;
     const now = this.ctx.currentTime;
-    this._sub(now, 190, 40, 0.12, 0.3);
-    this._transient({ at: now, dur: 0.07, freq: 1400, freqEnd: 400, q: 0.7, gain: 0.12 });
-    this._bell(now + 0.03, midi(64), 0.6, 0.05);
+    const p = this._profile();
+    this._sub(now, p.reelBaseHz * 1.25, Math.max(32, p.reelBaseHz * 0.3), 0.12, 0.3);
+    this._transient({ at: now, dur: 0.07, freq: p.clickHz * 0.65, freqEnd: 360, q: 0.7, gain: 0.12 });
+    this._bell(now + 0.03, midi(p.rootMidi + 12), 0.6, 0.05);
   }
 
   playNearMissPulse(intensity = 1, isBlackLabel = false) {
     this.unlock();
     if (!this.ctx || this.muted) return;
     const now = this.ctx.currentTime;
+    const p = this._profile();
     const k = Math.max(0.4, Math.min(1.6, intensity));
     this._sub(now, 82 * k, 44, 0.16, 0.2 * k);
     this._sub(now + 0.17, 74 * k, 40, 0.14, 0.14 * k);
-    this._transient({ at: now + 0.02, dur: 0.09, freq: 3600, q: 1.6, gain: 0.03 });
-    this._voice({ at: now + 0.05, type: 'sine', freq: midi(88), dur: 0.3, gain: 0.02, filter: 5200, pan: 0.2 * k });
+    this._transient({ at: now + 0.02, dur: 0.09, freq: p.clickHz * 1.15, q: 1.6, gain: isBlackLabel ? 0.045 : 0.03 });
+    this._fmVoice({
+      at: now + 0.05,
+      freq: midi(this._scaleMidi(2, 2)),
+      modRatio: p.fmRatio,
+      modIndex: p.fmIndex * 0.4,
+      dur: 0.3,
+      gain: 0.028,
+      filter: 5200,
+      pan: 0.2 * k,
+      shaper: p.drive
+    });
   }
 
   playWinTick(pitchRatio = 0.5) {
@@ -598,9 +1284,17 @@ export class CasinoAudio {
     const now = this.ctx.currentTime;
     if (now - this._lastWinTickAt < 0.022) return;
     this._lastWinTickAt = now;
+    const p = this._profile();
     this._winTickIndex = (this._winTickIndex + 1) % 24;
-    const base = midi(86 + this._winTickIndex * 0.5) * (0.98 + pitchRatio * 0.04);
-    this._coin(now, base, 0.045, this._winTickIndex % 2 === 0 ? -0.18 : 0.18);
+    const semi = p.scale[this._winTickIndex % p.scale.length];
+    const oct = Math.floor(this._winTickIndex / p.scale.length) * 12;
+    const base = midi(p.rootMidi + 24 + semi + oct) * (0.98 + pitchRatio * 0.04);
+    const pan = this._winTickIndex % 2 === 0 ? -0.18 : 0.18;
+    this._coin(now, base, 0.045, pan);
+    this._fmVoice({
+      at: now, freq: base, modRatio: p.fmRatio, modIndex: p.fmIndex * 0.28,
+      dur: 0.06, gain: 0.025, attack: 0.002, filter: Math.min(9000, p.filterFreq * 1.4), pan
+    });
   }
 
   playCoinClink() {
@@ -703,7 +1397,7 @@ export class CasinoAudio {
     this.unlock();
     if (!this.ctx || this.muted) return;
     const now = this.ctx.currentTime;
-    this._transient({ at: now, dur: 0.06, freq: 1200, freqEnd: 500, q: 0.8, gain: 0.05 });
+    this._transient({ at: now, dur: 0.06, freq: 1200 + fishIndex * 90, freqEnd: 500, q: 0.8, gain: 0.05 });
     this.playWaterSplash();
     for (let i = 0; i < 4; i++) {
       this._transient({ at: now + 0.08 + i * 0.05, dur: 0.012, freq: 2600, q: 2.4, gain: 0.03 });
@@ -822,7 +1516,7 @@ export class CasinoAudio {
     if (!this.ctx || this.muted) return;
     const now = this.ctx.currentTime;
     for (let i = 0; i < 3; i++) {
-      this._transient({ at: now + i * 0.028, dur: 0.045, freq: 2600 + i * 500, q: 0.9, gain: 0.035 - i * 0.006, pan: -0.3 + i * 0.3 });
+      this._transient({ at: now + i * 0.028, dur: 0.045, freq: 2600 + i * 500 + step * 40, q: 0.9, gain: 0.035 - i * 0.006, pan: -0.3 + i * 0.3 });
     }
     this._voice({ at: now, type: 'sine', freq: midi(72), dur: 0.22, gain: 0.03, filter: 2600, attack: 0.01 });
   }
@@ -919,45 +1613,83 @@ export class CasinoAudio {
   }
 
   // ==========================================================================
-  // FANFARES
+  // FANFARES (voiced in the active machine's rootMidi + scale + FM timbre)
   // ==========================================================================
   playWinFanfare(tier = 'WIN') {
     this.unlock();
     if (!this.ctx || this.muted) return;
     const now = this.ctx.currentTime;
+    const p = this._profile();
     const t = String(tier || 'WIN').toUpperCase();
-    const stack = (notes, start, gap, dur, gain, type) => {
+
+    const stack = (notes, start, gap, dur, gain) => {
       for (let i = 0; i < notes.length; i++) {
-        this._voice({
-          at: start + i * gap, type: type || 'triangle', freq: midi(notes[i]),
-          dur, gain: gain / (1 + i * 0.12), filter: 3600, attack: 0.012
+        const f = midi(notes[i]);
+        this._fmVoice({
+          at: start + i * gap,
+          freq: f,
+          modRatio: p.fmRatio,
+          modIndex: p.fmIndex * 0.72,
+          modEnd: Math.max(6, p.fmIndex * 0.14),
+          dur,
+          gain: gain / (1 + i * 0.12),
+          attack: 0.01,
+          filter: Math.max(2200, p.filterFreq),
+          filterEnd: Math.max(800, p.filterFreq * 0.45),
+          pan: -0.25 + (i / Math.max(1, notes.length - 1)) * 0.5,
+          shaper: p.drive
         });
         this._voice({
           at: start + i * gap, type: 'sine', freq: midi(notes[i] - 12),
-          dur: dur * 0.9, gain: gain * 0.5, filter: 900, attack: 0.01
+          dur: dur * 0.9, gain: gain * 0.55, filter: 900, attack: 0.01
         });
       }
     };
 
     if (t === 'WIN') {
-      stack([72, 76, 79], now, 0.06, 0.5, 0.07);
+      const notes = [this._scaleMidi(0, 1), this._scaleMidi(2, 1), this._scaleMidi(4, 1)];
+      stack(notes, now, 0.06, 0.52, 0.085);
       this.playCoinFountain(4, 0.5);
       return;
     }
+
     this._duck(t === 'BIG' ? 1.5 : 2.4);
     if (t === 'BIG') {
-      stack([67, 72, 76, 79], now, 0.075, 0.7, 0.09);
-      this._bell(now, midi(84), 1.0, 0.05);
+      const notes = [
+        this._scaleMidi(0, 1),
+        this._scaleMidi(2, 1),
+        this._scaleMidi(4, 1),
+        this._scaleMidi(0, 2)
+      ];
+      stack(notes, now, 0.075, 0.72, 0.1);
+      this._bell(now, midi(this._scaleMidi(2, 2)), 1.0, 0.055);
       this.playCoinFountain(10, 1.8);
       return;
     }
+
     // MEGA / EPIC / GRAND
-    this._sub(now, 130, 30, 0.5, 0.3);
-    this._transient({ at: now, dur: 0.1, freq: 900, freqEnd: 200, q: 0.5, gain: 0.1 });
-    const notes = t === 'GRAND' ? [60, 64, 67, 72, 76, 79, 84] : [62, 67, 71, 74, 79];
-    stack(notes, now + 0.05, 0.07, 1.2, 0.085);
-    this._bell(now + 0.1, midi(88), 1.6, 0.07);
-    this._bell(now + 0.22, midi(95), 1.2, 0.045);
+    this._sub(now, p.reelBaseHz * 1.1, Math.max(30, p.reelBaseHz * 0.28), 0.5, 0.3);
+    this._transient({ at: now, dur: 0.1, freq: p.clickHz * 0.5, freqEnd: 220, q: 0.5, gain: 0.1 });
+    const notes = t === 'GRAND'
+      ? [
+          this._scaleMidi(0, 0),
+          this._scaleMidi(2, 0),
+          this._scaleMidi(4, 0),
+          this._scaleMidi(0, 1),
+          this._scaleMidi(2, 1),
+          this._scaleMidi(4, 1),
+          this._scaleMidi(0, 2)
+        ]
+      : [
+          this._scaleMidi(0, 0),
+          this._scaleMidi(2, 0),
+          this._scaleMidi(3, 1),
+          this._scaleMidi(4, 1),
+          this._scaleMidi(0, 2)
+        ];
+    stack(notes, now + 0.05, 0.07, 1.25, 0.095);
+    this._bell(now + 0.1, midi(this._scaleMidi(2, 2)), 1.6, 0.07);
+    this._bell(now + 0.22, midi(this._scaleMidi(4, 2)), 1.2, 0.045);
     this.playCoinFountain(t === 'GRAND' ? 22 : 14, 2.4);
   }
 
@@ -965,12 +1697,25 @@ export class CasinoAudio {
     this.unlock();
     if (!this.ctx || this.muted) return;
     const now = this.ctx.currentTime;
+    const p = this._profile();
     this._duck(1.8);
-    this._sub(now, 110, 40, 0.35, 0.24);
+    this._sub(now, p.reelBaseHz, Math.max(34, p.reelBaseHz * 0.36), 0.35, 0.24);
     for (let i = 0; i < 5; i++) {
-      this._voice({ at: now + i * 0.05, type: 'triangle', freq: midi(60 + i * 4), dur: 0.5, gain: 0.06, filter: 3200, attack: 0.006 });
+      this._fmVoice({
+        at: now + i * 0.055,
+        freq: midi(this._scaleMidi(i, 1)),
+        modRatio: p.fmRatio,
+        modIndex: p.fmIndex * 0.7,
+        modEnd: 8,
+        dur: 0.52,
+        gain: 0.075,
+        attack: 0.006,
+        filter: Math.max(2400, p.filterFreq),
+        pan: -0.3 + i * 0.15,
+        shaper: p.drive
+      });
     }
-    this._bell(now + 0.28, midi(84), 1.2, 0.06);
+    this._bell(now + 0.28, midi(this._scaleMidi(0, 2)), 1.2, 0.06);
     this.setBonusMusicMode(true);
   }
 
@@ -978,12 +1723,25 @@ export class CasinoAudio {
     this.unlock();
     if (!this.ctx || this.muted) return;
     const now = this.ctx.currentTime;
+    const p = this._profile();
     this._duck(2.0);
-    const notes = [79, 76, 72, 67];
-    for (let i = 0; i < notes.length; i++) {
-      this._voice({ at: now + i * 0.09, type: 'triangle', freq: midi(notes[i]), dur: 0.8, gain: 0.06, filter: 3000, attack: 0.01 });
+    const degrees = [5, 4, 2, 0];
+    for (let i = 0; i < degrees.length; i++) {
+      this._fmVoice({
+        at: now + i * 0.09,
+        freq: midi(this._scaleMidi(degrees[i], 1)),
+        modRatio: p.fmRatio,
+        modIndex: p.fmIndex * 0.65,
+        modEnd: 6,
+        dur: 0.82,
+        gain: 0.075,
+        attack: 0.01,
+        filter: Math.max(2200, p.filterFreq),
+        pan: 0.25 - i * 0.16,
+        shaper: p.drive
+      });
     }
-    this._bell(now + 0.3, midi(72), 1.4, 0.05);
+    this._bell(now + 0.3, midi(this._scaleMidi(0, 1)), 1.4, 0.055);
     this.playCoinFountain(8, 1.4);
     this.setBonusMusicMode(false);
   }
