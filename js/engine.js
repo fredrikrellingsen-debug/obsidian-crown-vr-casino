@@ -32,22 +32,25 @@ function build1KLuxuryInteriorPMREM(renderer) {
   canvas.height = h;
   const ctx = canvas.getContext('2d');
 
-  // High-contrast dark interior studio skybox for razor-sharp gold, chrome & gunmetal reflections
+  // High-contrast luxury Vegas interior studio skybox for radiant gold, chrome & marble reflections
   const sky = ctx.createLinearGradient(0, 0, 0, h);
-  sky.addColorStop(0.0, '#2a1806');
-  sky.addColorStop(0.28, '#120f1d');
-  sky.addColorStop(0.55, '#070912');
-  sky.addColorStop(1.0, '#020306');
+  sky.addColorStop(0.0, '#4d3010');
+  sky.addColorStop(0.28, '#251e3e');
+  sky.addColorStop(0.55, '#12172b');
+  sky.addColorStop(1.0, '#080b16');
   ctx.fillStyle = sky;
   ctx.fillRect(0, 0, w, h);
 
   const highlights = [
-    { x: w * 0.50, y: h * 0.14, rx: 150, ry: 38, c: 'rgba(255, 236, 179, 0.95)' },
-    { x: w * 0.22, y: h * 0.22, rx: 90, ry: 26, c: 'rgba(251, 191, 36, 0.85)' },
-    { x: w * 0.78, y: h * 0.22, rx: 90, ry: 26, c: 'rgba(251, 191, 36, 0.85)' },
-    { x: w * 0.12, y: h * 0.42, rx: 50, ry: 80, c: 'rgba(239, 68, 68, 0.72)' },
-    { x: w * 0.65, y: h * 0.40, rx: 55, ry: 75, c: 'rgba(56, 189, 248, 0.65)' },
-    { x: w * 0.35, y: h * 0.40, rx: 55, ry: 75, c: 'rgba(244, 114, 182, 0.55)' }
+    { x: w * 0.50, y: h * 0.12, rx: 220, ry: 52, c: 'rgba(255, 246, 214, 1.0)' },
+    { x: w * 0.20, y: h * 0.20, rx: 140, ry: 40, c: 'rgba(254, 215, 102, 0.95)' },
+    { x: w * 0.80, y: h * 0.20, rx: 140, ry: 40, c: 'rgba(254, 215, 102, 0.95)' },
+    { x: w * 0.36, y: h * 0.18, rx: 105, ry: 32, c: 'rgba(255, 237, 194, 0.9)' },
+    { x: w * 0.64, y: h * 0.18, rx: 105, ry: 32, c: 'rgba(255, 237, 194, 0.9)' },
+    { x: w * 0.12, y: h * 0.42, rx: 64, ry: 90, c: 'rgba(248, 113, 113, 0.82)' },
+    { x: w * 0.66, y: h * 0.40, rx: 70, ry: 85, c: 'rgba(56, 189, 248, 0.78)' },
+    { x: w * 0.34, y: h * 0.40, rx: 70, ry: 85, c: 'rgba(244, 114, 182, 0.70)' },
+    { x: w * 0.90, y: h * 0.38, rx: 75, ry: 60, c: 'rgba(253, 224, 71, 0.85)' }
   ];
 
   for (const s of highlights) {
@@ -81,11 +84,11 @@ export class CasinoEngine {
   constructor(container) {
     this.container = container;
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color('#030409');
-    // Soft depth fog hides distant outer walls in moody velvet darkness
-    this.scene.fog = new THREE.FogExp2('#030409', 0.025);
+    this.scene.background = new THREE.Color('#090d1a');
+    // Light atmospheric depth fog preserves hall clarity across the full floor
+    this.scene.fog = new THREE.FogExp2('#080c18', 0.009);
 
-    this.camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.08, 90);
+    this.camera = new THREE.PerspectiveCamera(68, window.innerWidth / window.innerHeight, 0.08, 95);
 
     this.renderer = new THREE.WebGLRenderer({
       antialias: true,
@@ -95,7 +98,7 @@ export class CasinoEngine {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.12;
+    this.renderer.toneMappingExposure = 1.48;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.xr.enabled = true;
     this.renderer.xr.setReferenceSpaceType('local-floor');
@@ -103,13 +106,19 @@ export class CasinoEngine {
 
     this.maxAnisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
     this.scene.environment = build1KLuxuryInteriorPMREM(this.renderer);
-    this.scene.environmentIntensity = 1.28;
+    this.scene.environmentIntensity = 1.90;
 
     this.playerRig = new THREE.Group();
     this.playerRig.position.set(0, 0, 11.2);
     this.yaw = 0;
-    this.pitch = -0.02;
-    this.eyeHeight = 1.66;
+    this.pitch = 0.0;
+    this.eyeHeight = 2.08;
+    this.xrFloorOffset = 0.34;
+    this._walkPhase = 0;
+    this._walkBobAmp = 0;
+    this.reducedMotion = typeof window !== 'undefined' && window.matchMedia
+      ? window.matchMedia('(prefers-reduced-motion: reduce)').matches
+      : false;
     this.camera.position.set(0, this.eyeHeight, 0);
     this.playerRig.add(this.camera);
     this.scene.add(this.playerRig);
@@ -149,6 +158,7 @@ export class CasinoEngine {
     this.onKeyPrevMachine = null;
     this.onKeyNextMachine = null;
     this.onXRSessionChange = null;
+    this.onUserGesture = null;
 
     this._setupDramaticLighting();
     this._setupXRControllers();
@@ -156,39 +166,39 @@ export class CasinoEngine {
   }
 
   _setupDramaticLighting() {
-    // Low ambient light so spotlights & neon accents carve out dramatic contrast!
-    const hemi = new THREE.HemisphereLight('#2b2338', '#05070f', 0.24);
+    // Rich ambient fill + radiant Vegas overhead pools without adding extra Light nodes
+    const hemi = new THREE.HemisphereLight('#7e6eb5', '#1e1a32', 1.15);
     this.scene.add(hemi);
 
     // Central Chandelier & Ruby 777 Heritage warm amber pool
-    this.chandelierLight = new THREE.PointLight('#ffcf70', 44, 24, 1.45);
+    this.chandelierLight = new THREE.PointLight('#ffe299', 145, 40, 1.18);
     this.chandelierLight.position.set(0, 5.5, -0.5);
     this.scene.add(this.chandelierLight);
 
     // West & East Slot Island Dramatic Overhead Spotlights
-    const addIslandPool = (x, z, color, intensity = 30) => {
-      const p = new THREE.PointLight(color, intensity, 15, 1.5);
+    const addIslandPool = (x, z, color, intensity = 76) => {
+      const p = new THREE.PointLight(color, intensity, 25, 1.28);
       p.position.set(x, 4.6, z);
       this.scene.add(p);
       return p;
     };
-    addIslandPool(-5.8, 1.2, '#fbbf24', 28);
-    addIslandPool(-5.8, -3.5, '#38bdf8', 26);
-    addIslandPool(5.8, 1.2, '#fbbf24', 28);
-    addIslandPool(5.8, -3.5, '#34d399', 26);
+    addIslandPool(-5.8, 1.2, '#fbbf24', 76);
+    addIslandPool(-5.8, -3.5, '#38bdf8', 70);
+    addIslandPool(5.8, 1.2, '#fbbf24', 76);
+    addIslandPool(5.8, -3.5, '#34d399', 70);
 
     // Lobby Cashier & 3D Fortune Wheel warm golden pool
-    addIslandPool(-5.2, 8.2, '#fde047', 26);
-    addIslandPool(5.2, 8.2, '#38bdf8', 24);
+    addIslandPool(-5.2, 8.2, '#fde047', 74);
+    addIslandPool(5.2, 8.2, '#38bdf8', 68);
 
     // Black Label Extreme Alcove: Gritty Crimson & Industrial Sodium pools
-    this.alcoveLight = new THREE.PointLight('#ef4444', 36, 17, 1.4);
+    this.alcoveLight = new THREE.PointLight('#ff5242', 96, 25, 1.22);
     this.alcoveLight.position.set(-14.2, 4.4, 0.8);
     this.scene.add(this.alcoveLight);
-    addIslandPool(-14.2, -3.8, '#f97316', 32);
+    addIslandPool(-14.2, -3.8, '#f97316', 82);
 
     // Elevated VIP High-Limit Lounge: Royal Gold & Cyber-Magenta wash
-    this.vipLight = new THREE.PointLight('#fde047', 40, 24, 1.4);
+    this.vipLight = new THREE.PointLight('#ffe680', 135, 34, 1.18);
     this.vipLight.position.set(0, 5.4, -18.2);
     this.scene.add(this.vipLight);
   }
@@ -224,6 +234,7 @@ export class CasinoEngine {
     this.scene.add(this.laserHitDot);
 
     const handleTriggerSelect = (controller) => {
+      if (this.onUserGesture) this.onUserGesture();
       if (!this.renderer.xr.isPresenting) return;
       const hit = this._raycastFromController(controller);
       const data = this._resolveInteractable(hit);
@@ -240,8 +251,11 @@ export class CasinoEngine {
     this.rightController.addEventListener('selectend', () => { this.leverGrabState = null; });
     this.rightController.addEventListener('squeezestart', () => handleTriggerSelect(this.rightController));
     this.rightController.addEventListener('squeezeend', () => { this.leverGrabState = null; });
+    this.leftController.addEventListener('selectstart', () => { if (this.onUserGesture) this.onUserGesture(); });
+    this.leftController.addEventListener('squeezestart', () => { if (this.onUserGesture) this.onUserGesture(); });
 
     this.renderer.xr.addEventListener('sessionstart', () => {
+      if (this.onUserGesture) this.onUserGesture();
       this.laserLine.visible = true;
       // Carry the desktop look direction into the rig so entering VR never
       // snaps the player around; the headset owns camera rotation from here.
@@ -379,11 +393,11 @@ export class CasinoEngine {
     this.focusedCabinet = cabinetObj;
     const slot = cabinetObj.slot;
     const isGrandTopper = slot.cabinetType === 'E';
-    const baseDist = isGrandTopper ? 2.58 : 2.22;
+    const baseDist = isGrandTopper ? 2.62 : 2.26;
     const aspect = Math.max(0.42, window.innerWidth / Math.max(1, window.innerHeight));
     const portraitScale = aspect < 1.05 ? Math.min(1.68, 1.08 / aspect) : 1.0;
     const dist = baseDist * portraitScale;
-    const lookY = isGrandTopper ? 1.84 : 1.68;
+    const lookY = isGrandTopper ? 1.92 : 1.74;
     const fx = slot.pos.x + Math.sin(slot.pos.rotY) * dist;
     const fz = slot.pos.z + Math.cos(slot.pos.rotY) * dist;
 
@@ -401,6 +415,8 @@ export class CasinoEngine {
     this.playerRig.position.set(rx, this.getFloorHeight(rx, rz), rz);
     this.focusedCabinet = null;
     this._glideActive = false;
+    this.pitch = 0.0;
+    this._walkBobAmp = 0;
   }
 
   triggerScreenShake(intensity = 0.025) {
@@ -418,6 +434,7 @@ export class CasinoEngine {
     });
 
     window.addEventListener('keydown', (e) => {
+      if (this.onUserGesture) this.onUserGesture();
       if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
       if (this._isModalOpen()) return; // a modal owns the keyboard
       this.keys.add(e.code);
@@ -439,8 +456,13 @@ export class CasinoEngine {
 
     window.addEventListener('keyup', (e) => this.keys.delete(e.code));
 
+    window.addEventListener('touchstart', () => {
+      if (this.onUserGesture) this.onUserGesture();
+    }, { passive: true });
+
     const canvas = this.renderer.domElement;
     canvas.addEventListener('pointerdown', (e) => {
+      if (this.onUserGesture) this.onUserGesture();
       if (e.button !== 0) return;
       this.pointerDown = true;
       this.pointerMoved = false;
@@ -581,7 +603,7 @@ export class CasinoEngine {
       if (_forward.lengthSq() > 0.0001) _forward.normalize();
       _right.set(-_forward.z, 0, _forward.x);
 
-      const speed = 3.6 * dt;
+      const speed = 4.3 * dt;
       const nx = this.playerRig.position.x + (-moveZ * _forward.x + moveX * _right.x) * speed;
       const nz = this.playerRig.position.z + (-moveZ * _forward.z + moveX * _right.z) * speed;
       const res = this._resolvePositionWithCollisions(this.playerRig.position.x, this.playerRig.position.z, nx, nz);
@@ -589,7 +611,7 @@ export class CasinoEngine {
       this.playerRig.position.z = res.z;
     }
     if (!this.focusedCabinet) {
-      const targetY = this.getFloorHeight(this.playerRig.position.x, this.playerRig.position.z);
+      const targetY = this.getFloorHeight(this.playerRig.position.x, this.playerRig.position.z) + this.xrFloorOffset;
       this.playerRig.position.y += (targetY - this.playerRig.position.y) * Math.min(1, dt * 12);
     }
 
@@ -666,7 +688,8 @@ export class CasinoEngine {
         strafe /= len;
         const sinY = Math.sin(this.yaw);
         const cosY = Math.cos(this.yaw);
-        const speed = (this.keys.has('ShiftLeft') ? 6.6 : 4.4) * dt;
+        const isSprinting = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
+        const speed = (isSprinting ? 7.6 : 5.2) * dt;
         const res = this._resolvePositionWithCollisions(
           this.playerRig.position.x,
           this.playerRig.position.z,
@@ -675,9 +698,20 @@ export class CasinoEngine {
         );
         this.playerRig.position.x = res.x;
         this.playerRig.position.z = res.z;
+
+        if (!this.reducedMotion) {
+          this._walkPhase += dt * (isSprinting ? 12.5 : 9.2);
+          this._walkBobAmp += (1 - this._walkBobAmp) * Math.min(1, dt * 10);
+        } else {
+          this._walkBobAmp = 0;
+        }
+      } else {
+        this._walkBobAmp += (0 - this._walkBobAmp) * Math.min(1, dt * 12);
       }
       const targetY = this.getFloorHeight(this.playerRig.position.x, this.playerRig.position.z);
       this.playerRig.position.y += (targetY - this.playerRig.position.y) * Math.min(1, dt * 12);
+    } else {
+      this._walkBobAmp = 0;
     }
 
     let shakeX = 0;
@@ -690,10 +724,14 @@ export class CasinoEngine {
       this.screenShake = 0;
     }
 
+    const bobActive = !this.focusedCabinet && !this.reducedMotion && this._walkBobAmp > 0.0001;
+    const bobY = bobActive ? Math.sin(this._walkPhase) * 0.022 * this._walkBobAmp : 0;
+    const bobX = bobActive ? Math.cos(this._walkPhase * 0.5) * 0.009 * this._walkBobAmp : 0;
+
     this.playerRig.rotation.y = 0;
     _euler.set(this.pitch + shakeY, this.yaw + shakeX, 0, 'YXZ');
     this.camera.quaternion.setFromEuler(_euler);
-    this.camera.position.set(0, this.eyeHeight, 0);
+    this.camera.position.set(bobX, this.eyeHeight + bobY, 0);
 
     // Hover picking is throttled to every 3rd frame (and repeated immediately
     // after the pointer moves). Raycasting 20 cabinets + deck buttons at 90 Hz

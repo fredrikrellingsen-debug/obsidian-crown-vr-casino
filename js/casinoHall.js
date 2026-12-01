@@ -153,10 +153,10 @@ export class CasinoHall {
       normalScale: new THREE.Vector2(0.32, 0.32),
       roughnessMap: mRough,
       metalness: 0.16,
-      roughness: 0.20,
+      roughness: 0.18,
       transparent: true,
-      opacity: 0.78,
-      envMapIntensity: 1.45
+      opacity: 0.84,
+      envMapIntensity: 1.85
     });
 
     this.solidMarbleMat = new THREE.MeshStandardMaterial({
@@ -166,51 +166,58 @@ export class CasinoHall {
       roughnessMap: mRough,
       metalness: 0.22,
       roughness: 0.22,
-      envMapIntensity: 1.4
+      envMapIntensity: 1.75
     });
 
     this.carpetMat = new THREE.MeshStandardMaterial({
+      color: new THREE.Color('#881337'),
       map: cAlbedo,
       normalMap: cNormal,
       normalScale: new THREE.Vector2(0.55, 0.55),
       roughnessMap: cRough,
+      emissive: new THREE.Color('#1a0510'),
+      emissiveIntensity: 0.14,
       metalness: 0.04,
-      roughness: 0.88
+      roughness: 0.84
     });
 
     this.concreteMat = new THREE.MeshStandardMaterial({
+      color: '#cbd5e1',
       map: conAlbedo,
       normalMap: conNormal,
       normalScale: new THREE.Vector2(0.65, 0.65),
       roughnessMap: conRough,
       metalness: 0.18,
-      roughness: 0.78
+      roughness: 0.78,
+      envMapIntensity: 1.35
     });
 
     this.gunmetalMat = new THREE.MeshStandardMaterial({
-      color: '#64748b',
+      color: '#7c8ba1',
       map: stAlbedo,
       normalMap: stNormal,
       roughnessMap: stRough,
       metalness: 0.85,
       roughness: 0.34,
-      envMapIntensity: 1.4
+      envMapIntensity: 1.75
     });
 
     this.brassMat = new THREE.MeshStandardMaterial({
-      color: '#eab308',
+      color: '#facc15',
       normalMap: relNormal,
       normalScale: new THREE.Vector2(0.18, 0.18),
       metalness: 0.94,
       roughness: 0.20,
-      envMapIntensity: 1.75
+      envMapIntensity: 2.05
     });
 
     this.darkObsidianWallMat = new THREE.MeshStandardMaterial({
-      color: '#070911',
+      color: '#0e1426',
+      emissive: new THREE.Color('#060914'),
+      emissiveIntensity: 0.16,
       roughnessMap: mRough,
-      metalness: 0.35,
-      roughness: 0.45
+      metalness: 0.34,
+      roughness: 0.42
     });
   }
 
@@ -220,7 +227,7 @@ export class CasinoHall {
       clipBias: 0.003,
       textureWidth: Math.min(768, window.innerWidth),
       textureHeight: Math.min(768, window.innerHeight),
-      color: 0x3b3f4e
+      color: 0x6a738f
     });
     this.reflector.userData.noBatch = true; // planar mirror has its own pass
     this.reflector.rotation.x = -Math.PI / 2;
@@ -330,12 +337,12 @@ export class CasinoHall {
 
   _buildCrystalChandelier() {
     this._haloPositions = [];
-    this.chandelierGroup.position.set(0, 8.9, -1.0);
+    this.chandelierGroup.position.set(0, 9.18, -1.0);
     this.chandelierGroup.userData.noBatch = true; // group rotates + light show
     const crystalMat = new THREE.MeshStandardMaterial({
       color: '#ffffff',
       emissive: '#ffedd5',
-      emissiveIntensity: 0.65,
+      emissiveIntensity: 1.25,
       metalness: 0.15,
       roughness: 0.06
     });
@@ -383,7 +390,7 @@ export class CasinoHall {
       blending: THREE.AdditiveBlending,
       depthWrite: false,
       transparent: true,
-      opacity: 0.72,
+      opacity: 0.88,
       size: 1.15,
       sizeAttenuation: true
     });
@@ -399,10 +406,10 @@ export class CasinoHall {
       blending: THREE.AdditiveBlending,
       depthWrite: false,
       transparent: true,
-      opacity: 0.92
+      opacity: 0.56
     }));
-    coreHalo.position.set(0, -3.2, 0);
-    coreHalo.scale.set(3.5, 3.5, 1);
+    coreHalo.position.set(0, -1.75, 0);
+    coreHalo.scale.set(2.2, 2.2, 1);
     this.chandelierGroup.add(coreHalo);
     this.coreHalo = coreHalo;
 
@@ -411,13 +418,13 @@ export class CasinoHall {
 
   _buildVolumetricCones() {
     const spots = [
-      { x: 0, z: 2.2, r: 2.2, color: '#fde047', op: 0.055 },
-      { x: -5.9, z: 1.5, r: 2.8, color: '#fbbf24', op: 0.042 },
-      { x: -5.9, z: -3.2, r: 2.8, color: '#38bdf8', op: 0.038 },
-      { x: 5.9, z: 1.5, r: 2.8, color: '#fbbf24', op: 0.042 },
-      { x: 5.9, z: -3.2, r: 2.8, color: '#34d399', op: 0.038 },
-      { x: -14.8, z: -1.6, r: 3.2, color: '#ef4444', op: 0.068 },
-      { x: 0, z: -11.5, r: 3.0, color: '#fde047', op: 0.058 }
+      { x: 0, z: 2.2, r: 2.2, color: '#fde047', op: 0.075 },
+      { x: -5.9, z: 1.5, r: 2.8, color: '#fbbf24', op: 0.06 },
+      { x: -5.9, z: -3.2, r: 2.8, color: '#38bdf8', op: 0.055 },
+      { x: 5.9, z: 1.5, r: 2.8, color: '#fbbf24', op: 0.06 },
+      { x: 5.9, z: -3.2, r: 2.8, color: '#34d399', op: 0.055 },
+      { x: -14.8, z: -1.6, r: 3.2, color: '#ef4444', op: 0.088 },
+      { x: 0, z: -11.5, r: 3.0, color: '#fde047', op: 0.08 }
     ];
 
     for (const ct of spots) {
@@ -834,11 +841,12 @@ export class CasinoHall {
     if (this.celebrationTimer > 0) {
       this.celebrationTimer -= dt;
       const pulse = 0.6 + Math.abs(Math.sin(elapsed * 14)) * 0.9 * this.celebrationIntensity;
-      this.engine.chandelierLight.intensity = 44 + pulse * 44;
-      this.chandelierHaloMat.opacity = Math.min(1, 0.58 + pulse * 0.42);
+      this.engine.chandelierLight.intensity = 145 + pulse * 140;
+      this.chandelierHaloMat.opacity = Math.min(1, 0.72 + pulse * 0.28);
     } else {
       this.celebrationIntensity = 0;
-      this.engine.chandelierLight.intensity = 42 + Math.sin(elapsed * 1.8) * 3;
+      this.engine.chandelierLight.intensity = 145 + Math.sin(elapsed * 1.8) * 10;
+      this.chandelierHaloMat.opacity = 0.88;
     }
 
     if (this.lobbyWheelMesh) {

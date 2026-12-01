@@ -141,11 +141,25 @@ const boot = await evaluate(`(async () => {
 
 const report = { boot, checks: {} };
 
+// Verify WASD gesture alone unlocks WebAudio and schedules music notes before any manual unlock()
+await send('Input.dispatchKeyEvent', { type: 'keyDown', code: 'KeyW', key: 'w', windowsVirtualKeyCode: 87 });
+await send('Input.dispatchKeyEvent', { type: 'keyUp', code: 'KeyW', key: 'w', windowsVirtualKeyCode: 87 });
+await sleep(450);
+
 const checks = await evaluate(`(async () => {
   const S = window.__OBSIDIAN_CROWN__;
   const { engine, slotManager, cabinetBuilder, vramManager, economy } = S;
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const out = {};
+
+  out.gestureUnlockedAudio = Boolean(S.audio && S.audio.ctx && S.audio.ctx.state === 'running');
+  out.gestureNotesScheduled = S.audio ? S.audio.getScheduledNoteCount() : 0;
+
+  out.eyeHeight = engine.eyeHeight;
+  out.fov = engine.camera.fov;
+  out.exposure = engine.renderer.toneMappingExposure;
+  out.fogDensity = engine.scene.fog ? engine.scene.fog.density : 0;
+  out.envIntensity = engine.scene.environmentIntensity;
 
   out.cabinets = cabinetBuilder.cabinets.length;
   out.machines = slotManager.machines.size;
@@ -233,6 +247,7 @@ const checks = await evaluate(`(async () => {
 
   // --- 3. leave every machine, evict everything, assert texture count returns
   engine.exitCabinetFocus();
+  out.pitchAfterExit = engine.pitch;
   await slotManager.setActiveCabinet(null);
   vramManager.enforceVRAMLruLimit(new Set());
   await sleep(600);
@@ -332,6 +347,15 @@ const checks = await evaluate(`(async () => {
   out.audioSfxCount = sfxNames.length;
   out.audioErrors = audioErrors;
   out.audioContinuousNoise = /loop\s*=\s*true/.test(S.audioSource || '');
+  const audioTimbres = [];
+  for (const c of cabinetBuilder.cabinets) {
+    audio.setMachineProfile(c.slot);
+    if (audio.activeProfile && audio.activeProfile.timbre) {
+      audioTimbres.push(audio.activeProfile.timbre);
+    }
+  }
+  out.uniqueAudioTimbres = new Set(audioTimbres).size;
+
   audio.setMusicChannel('lounge');
   out.audioChannel = audio.getSettings().musicChannel;
   audio.setMusicChannel('jazz');
@@ -360,6 +384,15 @@ report.ok =
   pageErrors.length === 0 &&
   consoleErrors.length === 0 &&
   httpErrors.length === 0 &&
+  checks.gestureUnlockedAudio === true &&
+  checks.gestureNotesScheduled > 0 &&
+  checks.eyeHeight >= 1.95 && checks.eyeHeight <= 2.25 &&
+  checks.fov >= 65 && checks.fov <= 75 &&
+  checks.pitchAfterExit === 0 &&
+  checks.exposure >= 1.45 &&
+  checks.fogDensity > 0 && checks.fogDensity <= 0.012 &&
+  checks.envIntensity >= 1.7 &&
+  checks.uniqueAudioTimbres === 20 &&
   checks.textureDelta <= 12 &&
   checks.maxHiRes <= 3 &&
   checks.collisionInside === 0 &&

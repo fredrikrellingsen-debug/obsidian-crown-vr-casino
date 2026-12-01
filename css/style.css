@@ -1210,7 +1210,7 @@ body.xr-presenting #modal-backdrop {
     flex-wrap: wrap;
     padding: 6px 8px;
     gap: 6px;
-    max-height: 96px;
+    max-height: none;
   }
   .brand-cluster {
     gap: 8px;
@@ -1238,19 +1238,14 @@ body.xr-presenting #modal-backdrop {
   }
   .actions-cluster {
     width: 100%;
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    scrollbar-width: none;
-    -webkit-overflow-scrolling: touch;
-    gap: 6px;
+    flex-wrap: wrap;
+    overflow-x: visible;
+    gap: 5px;
     padding-bottom: 2px;
   }
-  .actions-cluster::-webkit-scrollbar {
-    display: none;
-  }
   .hud-btn {
-    padding: 6px 9px;
-    font-size: 0.7rem;
+    padding: 5px 8px;
+    font-size: 0.66rem;
     flex-shrink: 0;
   }
   #controls-hint {

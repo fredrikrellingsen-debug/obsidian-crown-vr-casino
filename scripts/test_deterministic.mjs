@@ -311,7 +311,7 @@ eq(audioSrc.includes('createConvolver'), true, 'master bus has a convolution roo
 for (const bus of ['musicGain', 'sfxGain', 'ambienceGain']) {
   eq(audioSrc.includes(bus), true, 'master bus has ' + bus);
 }
-for (const m of ['playButtonClick', 'playSpinStart', 'playReelStop', 'playScatterGong', 'playNearMissPulse',
+for (const m of ['playButtonClick', 'playMachineSelect', 'playSpinStart', 'playReelStop', 'playScatterGong', 'playNearMissPulse',
   'playWinTick', 'playWinFanfare', 'playBonusIntro', 'playBonusOutro', 'playLockdownSlam', 'playSawbladeSlice',
   'playSparkSnap', 'playDetonatorExplosion', 'playSonarPing', 'playLaserZap', 'playPistonNudge',
   'playRevolverCock', 'playDuelGunshot', 'playClusterShatter', 'playOrbZap', 'playThunder',
@@ -321,9 +321,9 @@ for (const m of ['playButtonClick', 'playSpinStart', 'playReelStop', 'playScatte
 }
 
 globalThis.window = globalThis.window || {};
-const { CasinoAudio } = await import('../js/audio.js');
+const { CasinoAudio, MACHINE_PROFILES } = await import('../js/audio.js');
 const audio = new CasinoAudio();
-eq(audio.musicVolume, 0.22, 'music defaults to 22 %');
+eq(audio.musicVolume, 0.5, 'music defaults to 50 %');
 eq(audio.musicChannel, 'jazz', 'music defaults to the jazz channel');
 eq(audio.muted, false, 'audio starts unmuted');
 eq(audio.setMusicChannel('lounge'), 'lounge', 'music channel can switch to lounge');
@@ -339,6 +339,69 @@ eq(savedAudio.musicChannel, 'jazz', 'audio channel is persisted');
 eq(savedAudio.musicVolume, 1, 'audio volume is persisted');
 const audio2 = new CasinoAudio();
 eq(audio2.musicVolume, audio.musicVolume, 'audio settings survive a reload');
+
+// legacy localStorage migration (schema !== 2 upgrades 0.22 -> 0.5; schema: 2 preserves 0.22)
+store.set('obsidian_crown_audio_v1', JSON.stringify({
+  musicChannel: 'jazz',
+  musicVolume: 0.22,
+  sfxVolume: 0.8,
+  muted: false
+}));
+const legacyAudio = new CasinoAudio();
+eq(legacyAudio.musicVolume, 0.5, 'legacy audio musicVolume 0.22 without schema: 2 upgrades to 0.5');
+
+store.set('obsidian_crown_audio_v1', JSON.stringify({
+  schema: 2,
+  musicChannel: 'jazz',
+  musicVolume: 0.22,
+  sfxVolume: 0.8,
+  muted: false
+}));
+const schema2Audio = new CasinoAudio();
+eq(schema2Audio.musicVolume, 0.22, 'schema: 2 audio musicVolume 0.22 is preserved');
+
+// 20/20 bespoke machine acoustic profiles
+const profileIds = [];
+const profileTimbres = [];
+for (const slot of SLOT_CATALOG) {
+  const profile = MACHINE_PROFILES[slot.id];
+  ok(Boolean(profile), 'MACHINE_PROFILES exists for ' + slot.id);
+  audio.setMachineProfile(slot);
+  eq(audio.activeProfile && audio.activeProfile.id, slot.id, 'setMachineProfile sets activeProfile for ' + slot.id);
+  if (profile) {
+    profileIds.push(profile.id);
+    profileTimbres.push(profile.timbre);
+  }
+}
+eq(new Set(profileIds).size, 20, 'all 20 machine profile IDs are unique');
+eq(new Set(profileTimbres).size, 20, 'all 20 machine profile timbres are unique');
+
+// ------------------------------------------------------------ engine -------
+const engineSrc = await readFile('js/engine.js', 'utf8');
+eq(/\bthis\.onUserGesture\s*=\s*null\b/.test(engineSrc), true, 'engine.js defines onUserGesture');
+eq(/if\s*\(this\.onUserGesture\)\s*this\.onUserGesture\(\)/.test(engineSrc), true, 'engine.js invokes onUserGesture');
+
+function extractMethodBody(src, methodName) {
+  const sigIdx = src.indexOf(methodName + '(');
+  if (sigIdx === -1) return null;
+  const openBrace = src.indexOf('{', sigIdx);
+  if (openBrace === -1) return null;
+  let depth = 0;
+  for (let i = openBrace; i < src.length; i++) {
+    if (src[i] === '{') depth++;
+    else if (src[i] === '}') {
+      depth--;
+      if (depth === 0) return src.slice(openBrace, i + 1);
+    }
+  }
+  return null;
+}
+
+for (const loopMethod of ['_updateDesktopAndTouchMovement', '_updateXRLocomotion']) {
+  const body = extractMethodBody(engineSrc, loopMethod);
+  ok(Boolean(body), 'engine.js defines ' + loopMethod);
+  eq(/\bnew\s+THREE\./.test(body || ''), false, loopMethod + ' has zero per-frame new THREE.* allocations');
+}
 
 Date.now = realNow;
 

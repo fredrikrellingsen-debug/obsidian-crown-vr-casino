@@ -198,6 +198,25 @@
         ui.updateHoverPrompt(hoverData);
       };
 
+      const activateAudioFromGesture = () => {
+        const wasRunning = audio.ctx && audio.ctx.state === 'running';
+        audio.startMusic();
+        if (!wasRunning) {
+          ui.refreshHUD();
+          ui.renderVRWristBoard();
+        }
+      };
+      engine.onUserGesture = activateAudioFromGesture;
+      for (const evt of ['pointerdown', 'keydown', 'touchstart']) {
+        const onFirst = () => {
+          activateAudioFromGesture();
+          if (audio.ctx && audio.ctx.state === 'running') {
+            window.removeEventListener(evt, onFirst, true);
+          }
+        };
+        window.addEventListener(evt, onFirst, { capture: true, passive: true });
+      }
+
       engine.onKeySpin = () => {
         const m = slotManager.activeMachine;
         const handled = slotManager.requestSpin(null, { viaLever: true });
